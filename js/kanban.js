@@ -114,7 +114,15 @@ class KanbanEngine {
           <span class="column-title" contenteditable="true" spellcheck="false">${this.escape(column.title)}</span>
           <span class="column-count">${cards.length}</span>
         </div>
-        <button class="column-menu-btn" title="${window.i18n.t('delete_column_title')}">&times;</button>
+        <div class="column-header-actions">
+          <button class="column-add-btn" title="${window.i18n.t('btn_add_card_inline')}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+              <line x1="12" y1="5" x2="12" y2="19"></line>
+              <line x1="5" y1="12" x2="19" y2="12"></line>
+            </svg>
+          </button>
+          <button class="column-menu-btn" title="${window.i18n.t('delete_column_title')}">&times;</button>
+        </div>
       </div>
 
       <div class="cards-list" data-column-id="${column.id}">
@@ -206,17 +214,30 @@ class KanbanEngine {
       }
     });
 
-    // Add card inline
-    const addCardBtn = colEl.querySelector('.btn-add-card-inline');
-    addCardBtn.addEventListener('click', () => {
+    // Add card action (available from both footer button and header '+' button)
+    const triggerAddCard = () => {
       const promptMsg = window.i18n ? window.i18n.t('prompt_card_title') : 'Kartentitel eingeben:';
       const defaultTitle = window.i18n ? window.i18n.t('default_new_card') : 'Neue Aufgabe';
       const title = prompt(promptMsg, defaultTitle);
       if (title) {
         window.store.addCard(column.id, title);
         this.render();
+        // Scroll the column's card list smoothly to the new card
+        setTimeout(() => {
+          const updatedCol = document.querySelector(`.kanban-column[data-column-id="${column.id}"]`);
+          if (updatedCol) {
+            const list = updatedCol.querySelector('.cards-list');
+            if (list) list.scrollTop = list.scrollHeight;
+          }
+        }, 30);
       }
-    });
+    };
+
+    const addCardBtn = colEl.querySelector('.btn-add-card-inline');
+    if (addCardBtn) addCardBtn.addEventListener('click', triggerAddCard);
+
+    const headerAddBtn = colEl.querySelector('.column-add-btn');
+    if (headerAddBtn) headerAddBtn.addEventListener('click', triggerAddCard);
 
     // Cards Container & Drag Targets
     const cardsList = colEl.querySelector('.cards-list');
