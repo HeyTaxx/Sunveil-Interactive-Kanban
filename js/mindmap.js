@@ -25,6 +25,7 @@ class MindmapEngine {
     this.nodes = [];
     this.connections = [];
     this.draggedNode = null;
+    this.selectedNodeId = null;
     this.dragOffset = { x: 0, y: 0 };
 
     // Connecting line state
@@ -121,11 +122,40 @@ class MindmapEngine {
     this.updateTransform();
   }
 
+  centerOnMainCard() {
+    const center = this.nodes.find(n => n.id === 'center-root' || n.isCenter) || this.nodes[0];
+    if (center) {
+      this.centerViewOn(center.x, center.y);
+      this.showToast(window.i18n ? window.i18n.t('toast_centered') : 'Centered on main card');
+    } else {
+      this.scale = 1.0;
+      this.updateTransform();
+    }
+  }
+
+  selectNode(nodeId) {
+    this.selectedNodeId = nodeId;
+    if (this.nodesContainer) {
+      this.nodesContainer.querySelectorAll('.mind-node').forEach(el => {
+        el.classList.toggle('selected', el.dataset.nodeId === nodeId);
+      });
+    }
+  }
+
+  deleteSelectedNode() {
+    if (!this.selectedNodeId) return false;
+    const id = this.selectedNodeId;
+    this.selectedNodeId = null;
+    this.deleteNode(id);
+    return true;
+  }
+
   updateTransform() {
     if (this._transformRaf) return;
     this._transformRaf = requestAnimationFrame(() => {
       this._transformRaf = null;
-      this.world.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.scale})`;
+      // 2D translate + scale (no translate3d / will-change) keeps HTML text razor-sharp at any zoom!
+      this.world.style.transform = `translate(${Math.round(this.panX)}px, ${Math.round(this.panY)}px) scale(${this.scale})`;
       if (this.zoomLevelText) {
         this.zoomLevelText.textContent = `${Math.round(this.scale * 100)}%`;
       }
@@ -153,9 +183,27 @@ class MindmapEngine {
   }
 
   initCanvasEvents() {
-    // Canvas Pan via middle click, right click, or when Pan tool active
+    // Canvas Pan via middle click, right click, or when Pan tool active; plus locked Bubble placement
     this.viewport.addEventListener('mousedown', (e) => {
-      if (e.target.closest('.mind-node') || e.target.closest('.floating-toolbar')) return;
+      if (e.target.closest('.mind-node') || e.target.closest('.floating-toolbar') ||
+          e.target.closest('.canvas-properties-panel') || e.target.closest('.canvas-library-drawer') ||
+          e.target.closest('.canvas-bottom-left-bar')) return;
+
+      // Clear selected mindmap node when clicking empty canvas
+      if (e.button === 0 && this.selectedNodeId) {
+        this.selectNode(null);
+      }
+
+      // If Bubble tool is locked, clicking anywhere places a new bubble there
+      if (e.button === 0 && this.activeTool === 'add-bubble') {
+        const pt = this.screenToWorld(e.clientX, e.clientY);
+        this.addBubbleAt(pt.x - 100, pt.y - 40);
+        if (!window.whiteboard || !window.whiteboard.toolLocked) {
+          this.setActiveTool('select');
+        }
+        e.preventDefault();
+        return;
+      }
 
       const isRightClick = e.button === 2;
       const isMiddleClick = e.button === 1;
@@ -267,45 +315,64 @@ class MindmapEngine {
       });
     }
 
-    // Tool Lock toggle
+    // Tool Lock toggle (with clear open/closed padlock icon)
     const lockBtn = document.getElementById('btn-tool-lock');
+    const updateLockUI = (locked) => {
+      if (!lockBtn) return;
+      lockBtn.classList.toggle('active', locked);
+      lockBtn.innerHTML = locked
+        ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`
+        : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`;
+    };
+    updateLockUI(false);
     if (lockBtn) {
       lockBtn.addEventListener('click', () => {
         const locked = !window.whiteboard.toolLocked;
         window.whiteboard.setToolLocked(locked);
-        lockBtn.classList.toggle('active', locked);
-        this.showToast(locked ? '🔒 Werkzeug gesperrt (bleibt aktiv)' : '🔓 Werkzeug-Sperre aufgehoben');
+        updateLockUI(locked);
+        this.showToast(window.i18n ? window.i18n.t(locked ? 'toast_tool_locked' : 'toast_tool_unlocked') : (locked ? '🔒 Tool locked' : '🔓 Tool unlocked'));
       });
     }
 
-    // Canvas Light / Dark Theme Toggle
+    // Canvas Light / Dark Theme Toggle (uses DOM class as single source of truth so both directions always work)
     const themeBtn = document.getElementById('btn-toggle-canvas-theme');
-    const applyCanvasTheme = (theme) => {
+    this.applyCanvasTheme = (theme) => {
       const mindmapSection = document.getElementById('mindmap-view');
       const icon = document.getElementById('canvas-theme-icon');
       const label = document.getElementById('canvas-theme-label');
       const isLight = theme === 'light';
-      if (mindmapSection) mindmapSection.classList.toggle('canvas-light-theme', isLight);
+      if (mindmapSection) {
+        if (isLight) mindmapSection.classList.add('canvas-light-theme');
+        else mindmapSection.classList.remove('canvas-light-theme');
+      }
       if (icon) icon.textContent = isLight ? '🌙' : '☀️';
-      if (label) label.textContent = isLight ? 'Dunkel' : 'Hell';
+      if (label) {
+        const key = isLight ? 'canvas_theme_dark' : 'canvas_theme_light';
+        label.setAttribute('data-i18n', key);
+        label.textContent = window.i18n ? window.i18n.t(key) : (isLight ? 'Dark' : 'Light');
+      }
+      localStorage.setItem('sunveil_canvas_theme', theme);
       if (window.whiteboard) {
         window.whiteboard.canvasTheme = theme;
-        localStorage.setItem('sunveil_canvas_theme', theme);
-        // Adapt default stroke color if still on default contrast color
+        // Adapt default stroke color & flip default ink strokes so drawings remain visible
         if (isLight && window.whiteboard.strokeColor === '#e2e8f0') {
           window.whiteboard.strokeColor = '#1e293b';
         } else if (!isLight && window.whiteboard.strokeColor === '#1e293b') {
           window.whiteboard.strokeColor = '#e2e8f0';
         }
         window.whiteboard.syncPropertiesPanel();
+        window.whiteboard.renderNow();
       }
       this.renderLibraryDrawer();
     };
-    applyCanvasTheme(localStorage.getItem('sunveil_canvas_theme') || 'dark');
+    this.applyCanvasTheme(localStorage.getItem('sunveil_canvas_theme') || 'dark');
     if (themeBtn) {
-      themeBtn.addEventListener('click', () => {
-        const next = (window.whiteboard && window.whiteboard.canvasTheme === 'light') ? 'dark' : 'light';
-        applyCanvasTheme(next);
+      themeBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const mindmapSection = document.getElementById('mindmap-view');
+        const currentlyLight = mindmapSection ? mindmapSection.classList.contains('canvas-light-theme') : (localStorage.getItem('sunveil_canvas_theme') === 'light');
+        this.applyCanvasTheme(currentlyLight ? 'dark' : 'light');
       });
     }
 
@@ -412,7 +479,19 @@ class MindmapEngine {
       bindBtn('btn-prop-duplicate', () => window.whiteboard.duplicateSelected());
       bindBtn('btn-prop-to-card', () => window.whiteboard.convertSelectedToKanbanCard());
       bindBtn('btn-prop-save-lib', () => window.whiteboard.saveSelectionToLibrary());
-      bindBtn('btn-prop-delete', () => window.whiteboard.deleteSelected());
+      bindBtn('btn-prop-delete', () => {
+        if (window.whiteboard && window.whiteboard.selectedIds.size > 0) {
+          window.whiteboard.deleteSelected();
+        } else if (this.selectedNodeId) {
+          this.deleteSelectedNode();
+        }
+      });
+    }
+
+    // Center / Main Position Button
+    const centerBtn = document.getElementById('btn-center-canvas');
+    if (centerBtn) {
+      centerBtn.addEventListener('click', () => this.centerOnMainCard());
     }
 
     // Drawing Undo, Redo & Clear
@@ -594,24 +673,27 @@ class MindmapEngine {
       this.viewport.classList.add('drawing', 'laser-mode');
     }
 
-    // Update subtle contextual hint under toolbar
+    // Update subtle contextual hint under toolbar (localized via i18n)
     const hintEl = document.getElementById('canvas-tool-hint');
     if (hintEl) {
-      const hints = {
-        'select': 'Klicke & ziehe zum Auswählen · Doppelklick auf Form = Text bearbeiten · Rechtsklick = Optionen',
-        'pan': 'Klicke und ziehe, um die Arbeitsfläche zu verschieben (Mausrad = Zoom)',
-        'draw-rect': 'Klicke und ziehe für ein Rechteck · Doppelklick danach zum Beschriften',
-        'draw-diamond': 'Klicke und ziehe für eine Raute (Flowchart-Entscheidung)',
-        'draw-ellipse': 'Klicke und ziehe für einen Kreis / eine Ellipse',
-        'draw-arrow': 'Klicke und ziehe für einen Pfeil · Blauen Mittelpunkt ziehen zum Biegen',
-        'draw-line': 'Klicke und ziehe für eine gerade oder gebogene Linie',
-        'draw-pen': 'Klicke und ziehe. Lass los, wenn du fertig bist',
-        'draw-highlighter': 'Markiere Bereiche mit dem halbtransparenten Textmarker',
-        'draw-text': 'Klicke an eine beliebige Stelle, um direkt zu schreiben',
-        'eraser': 'Fahre über Zeichnungen oder Formen, um sie zu radieren',
-        'laser': '🔴 Laserpointer aktiv — Spur verblasst automatisch & ist für alle im Live Share sichtbar'
+      const hintKeyMap = {
+        'select': 'hint_select',
+        'pan': 'hint_pan',
+        'draw-rect': 'hint_rect',
+        'draw-diamond': 'hint_diamond',
+        'draw-ellipse': 'hint_ellipse',
+        'draw-arrow': 'hint_arrow',
+        'draw-line': 'hint_line',
+        'draw-pen': 'hint_pen',
+        'draw-highlighter': 'hint_highlighter',
+        'draw-text': 'hint_text',
+        'eraser': 'hint_eraser',
+        'laser': 'hint_laser',
+        'add-bubble': 'hint_bubble'
       };
-      hintEl.textContent = hints[tool] || hints['select'];
+      const k = hintKeyMap[tool] || 'hint_select';
+      hintEl.setAttribute('data-i18n', k);
+      hintEl.textContent = window.i18n ? window.i18n.t(k) : 'Click & drag to select · Double-click to edit · Press Delete to remove';
     }
 
     // Pass tool to Whiteboard engine
@@ -620,8 +702,11 @@ class MindmapEngine {
     // Direct actions on button trigger
     const center = this.screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
     if (tool === 'add-bubble') {
-      this.addBubbleAt(center.x, center.y);
-      this.setActiveTool('select');
+      if (!window.whiteboard || !window.whiteboard.toolLocked) {
+        this.addBubbleAt(center.x, center.y);
+        this.setActiveTool('select');
+      }
+      // If tool is locked, stay in add-bubble mode so user can click anywhere to place bubbles!
     } else if (tool === 'add-text') {
       this.addTextNodeAt(center.x, center.y);
       this.setActiveTool('select');
@@ -850,6 +935,7 @@ class MindmapEngine {
         return; // Don't drag when interacting with text or buttons
       }
       if (e.button === 0) {
+        this.selectNode(node.id);
         this.draggedNode = node;
         const pt = this.screenToWorld(e.clientX, e.clientY);
         this.dragOffset = {

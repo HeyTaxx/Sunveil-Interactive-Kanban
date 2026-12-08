@@ -872,6 +872,20 @@ class WhiteboardEngine {
       this.saveToCard();
       this.render();
     }
+
+    // Also allow Eraser to remove non-root Mindmap bubbles when swept/clicked over them!
+    if (window.mindmapApp && Array.isArray(window.mindmapApp.nodes)) {
+      const hitNode = window.mindmapApp.nodes.find(n => {
+        if (n.isCenter || n.id === 'center-root') return false;
+        const el = document.getElementById(`node-elem-${n.id}`);
+        const w = el ? el.offsetWidth : 180;
+        const h = el ? el.offsetHeight : 70;
+        return x >= n.x && x <= n.x + w && y >= n.y && y <= n.y + h;
+      });
+      if (hitNode) {
+        window.mindmapApp.deleteNode(hitNode.id);
+      }
+    }
   }
 
   isPointNearLine(px, py, x1, y1, x2, y2, threshold) {

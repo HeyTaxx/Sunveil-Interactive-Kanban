@@ -352,8 +352,8 @@
       </aside>
 
       <!-- Subtle Contextual Tool Hint below Toolbar -->
-      <div class="canvas-tool-hint" id="canvas-tool-hint">
-        Klicke & ziehe zum Auswählen · Doppelklick = Neue Blase oder Text bearbeiten
+      <div class="canvas-tool-hint" id="canvas-tool-hint" data-i18n="hint_select">
+        Click &amp; drag to select · Double-click to edit · Press Delete to remove
       </div>
 
       <!-- Contextual Left Properties Panel (Excalidraw Inspector) -->
@@ -457,27 +457,31 @@
         </div>
       </aside>
 
-      <!-- Floating Bottom-Left Zoom & Undo/Redo Pills (Excalidraw Style) -->
+      <!-- Floating Bottom-Left Zoom, Center & Undo/Redo Pills (Excalidraw Style) -->
       <div class="canvas-bottom-left-bar">
         <div class="floating-pill-group">
           <button class="pill-icon-btn" id="btn-zoom-out" data-i18n-title="btn_zoom_out_title" title="Zoom out">−</button>
           <button class="pill-zoom-val" id="btn-zoom-reset" data-i18n-title="btn_zoom_reset_title" title="Reset zoom"><span id="zoom-level-text">100%</span></button>
           <button class="pill-icon-btn" id="btn-zoom-in" data-i18n-title="btn_zoom_in_title" title="Zoom in">+</button>
+          <button class="pill-center-btn" id="btn-center-canvas" data-i18n-title="btn_center_canvas_title" title="Jump back to main card position (C)">
+            <span>🎯</span>
+            <span data-i18n="btn_center_canvas">Center</span>
+          </button>
         </div>
         <div class="floating-pill-group">
-          <button class="pill-icon-btn" id="btn-draw-undo" data-i18n-title="tool_undo" title="Rückgängig (Strg+Z)">
+          <button class="pill-icon-btn" id="btn-draw-undo" data-i18n-title="tool_undo" title="Undo (Ctrl+Z)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M3 7v6h6"/>
               <path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/>
             </svg>
           </button>
-          <button class="pill-icon-btn" id="btn-draw-redo" title="Wiederherstellen (Strg+Y)">
+          <button class="pill-icon-btn" id="btn-draw-redo" data-i18n-title="tool_redo" title="Redo (Ctrl+Y)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 7v6h-6"/>
               <path d="M3 17a9 9 0 019-9 9 9 0 016 2.3L21 13"/>
             </svg>
           </button>
-          <button class="pill-icon-btn danger" id="btn-draw-clear" data-i18n-title="tool_clear" title="Alle Zeichnungen leeren">
+          <button class="pill-icon-btn danger" id="btn-draw-clear" data-i18n-title="tool_clear" title="Clear all drawings">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"/>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
@@ -488,15 +492,15 @@
 
       <!-- Canvas Context Menu (Right-click on shapes) -->
       <div class="canvas-context-menu" id="canvas-context-menu" style="display:none;">
-        <button class="ctx-item" data-action="edit-text">✏️ Text bearbeiten</button>
-        <button class="ctx-item" data-action="to-kanban-card">📌 Als Kanban-Karte anlegen</button>
-        <button class="ctx-item" data-action="duplicate">❐ Duplizieren</button>
-        <button class="ctx-item" data-action="save-library">⭐ In Bibliothek speichern</button>
+        <button class="ctx-item" data-action="edit-text" data-i18n="ctx_edit_text">✏️ Edit text</button>
+        <button class="ctx-item" data-action="to-kanban-card" data-i18n="ctx_to_card">📌 Create Kanban card</button>
+        <button class="ctx-item" data-action="duplicate" data-i18n="ctx_duplicate">❐ Duplicate</button>
+        <button class="ctx-item" data-action="save-library" data-i18n="ctx_save_lib">⭐ Save to library</button>
         <div class="ctx-divider"></div>
-        <button class="ctx-item" data-action="layer-front">⤒ Ganz nach vorne</button>
-        <button class="ctx-item" data-action="layer-back">⤓ Ganz nach hinten</button>
+        <button class="ctx-item" data-action="layer-front" data-i18n="ctx_layer_front">⤒ Bring to front</button>
+        <button class="ctx-item" data-action="layer-back" data-i18n="ctx_layer_back">⤓ Send to back</button>
         <div class="ctx-divider"></div>
-        <button class="ctx-item danger" data-action="delete">🗑️ Löschen</button>
+        <button class="ctx-item danger" data-action="delete" data-i18n="ctx_delete">🗑️ Delete</button>
       </div>
 
       <!-- Inline Text Editor Overlay for Shapes & Text Elements -->
@@ -1053,23 +1057,24 @@
             </button>
           </div>
 
-          <!-- 3. Terminal & Git / Node.js -->
+          <!-- 3. Self-Host Server (Docker / Linux / Windows) -->
           <div class="install-card">
             <div>
               <div class="install-card-header">
-                <span class="install-card-icon">💻</span>
-                <span class="install-card-title" data-i18n="install_opt_cli_title">Entwickler & Git</span>
+                <span class="install-card-icon">🐳</span>
+                <span class="install-card-title" data-i18n="install_opt_cli_title">Self-Host Server (Docker / Node.js)</span>
               </div>
               <p class="install-card-desc" style="margin-top:8px;" data-i18n="install_opt_cli_desc">
-                Quelloffen und vollständig anpassbar. Ausführen mit Node.js:
+                Host 24/7 on Linux, Windows Server, or Proxmox with Docker Compose or Node.js (zero npm dependencies):
               </p>
-              <div style="font-family:monospace; font-size:11px; background:rgba(0,0,0,0.3); padding:6px 8px; border-radius:4px; margin-top:6px; color:var(--text-main); user-select:text;">
-                git clone https://github.com/your-username/sunveil-kanban.git<br>
-                npm start
+              <div style="font-family:monospace; font-size:11px; background:rgba(0,0,0,0.3); padding:7px 9px; border-radius:4px; margin-top:6px; color:var(--text-main); user-select:text; line-height:1.45;">
+                git clone https://github.com/HeyTaxx/Sunveil-Interactive-Kanban.git<br>
+                cd Sunveil-Interactive-Kanban<br>
+                docker compose up -d &nbsp;# or: ./server.sh start
               </div>
             </div>
             <button class="btn btn-secondary" id="btn-copy-git-cmd" style="width:100%; justify-content:center;">
-              📋 <span data-i18n="btn_copy_cmd">Befehl kopieren</span>
+              📋 <span data-i18n="btn_copy_cmd">Copy Command</span>
             </button>
           </div>
 

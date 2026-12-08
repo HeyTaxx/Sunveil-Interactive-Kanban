@@ -1,6 +1,39 @@
 /**
- * Sunveil Master App - Initialization, Shortcuts, Export/Import & Global Events
+ * Sunveil Master App - Initialization, Shortcuts, Error Logging, Export/Import & Global Events
  */
+
+// Global Client Error Logger -> persists all frontend bugs to data/sunveil-errors.log
+(function setupErrorLogger() {
+  let lastSentAt = 0;
+  window.sunveilLogError = function(context, err) {
+    const now = Date.now();
+    if (now - lastSentAt < 500) return; // Prevent flood
+    lastSentAt = now;
+    try {
+      const payload = {
+        level: 'ERROR',
+        context: context || 'frontend',
+        message: (err && err.message) ? err.message : String(err || 'Unknown error'),
+        stack: (err && err.stack) ? err.stack : '',
+        source: window.location.pathname
+      };
+      fetch('/api/log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      }).catch(() => {});
+    } catch (e) {}
+  };
+
+  window.addEventListener('error', (event) => {
+    window.sunveilLogError(`window.error @ ${event.filename}:${event.lineno}`, event.error || event.message);
+  });
+
+  window.addEventListener('unhandledrejection', (event) => {
+    window.sunveilLogError('unhandledrejection', event.reason);
+  });
+})();
 
 document.addEventListener('DOMContentLoaded', () => {
   // Subscribe to store saves to update the status indicator
@@ -160,11 +193,25 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      // Delete / Backspace: Remove selected shapes
+      // Delete / Backspace: Remove selected whiteboard shapes OR selected mindmap node
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (window.whiteboard && window.whiteboard.selectedIds.size > 0) {
           e.preventDefault();
           window.whiteboard.deleteSelected();
+          return;
+        }
+        if (window.mindmapApp && window.mindmapApp.selectedNodeId) {
+          e.preventDefault();
+          window.mindmapApp.deleteSelectedNode();
+          return;
+        }
+      }
+
+      // C or Home: Jump back to main card position
+      if (key === 'c' || e.key === 'Home') {
+        if (!e.ctrlKey && !e.metaKey && !e.altKey && window.mindmapApp) {
+          e.preventDefault();
+          window.mindmapApp.centerOnMainCard();
           return;
         }
       }
@@ -409,12 +456,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnCopyGitCmd = document.getElementById('btn-copy-git-cmd');
   if (btnCopyGitCmd) {
     btnCopyGitCmd.addEventListener('click', () => {
-      const cmd = 'git clone https://github.com/your-username/sunveil-kanban.git && cd sunveil-kanban && npm start';
+      const cmd = 'git clone https://github.com/HeyTaxx/Sunveil-Interactive-Kanban.git && cd Sunveil-Interactive-Kanban && docker compose up -d';
       navigator.clipboard.writeText(cmd).then(() => {
-        showGlobalToast('Git-Befehl kopiert! 📋');
-        btnCopyGitCmd.textContent = '✅ Kopiert!';
+        showGlobalToast(window.i18n ? window.i18n.t('copied') : 'Copied! ✓');
+        btnCopyGitCmd.textContent = window.i18n ? window.i18n.t('copied') : 'Copied! ✓';
         setTimeout(() => {
-          btnCopyGitCmd.textContent = window.i18n ? window.i18n.t('btn_copy_cmd') : '📋 Befehl kopieren';
+          btnCopyGitCmd.textContent = '📋 ' + (window.i18n ? window.i18n.t('btn_copy_cmd') : 'Copy Command');
         }, 2000);
       });
     });
@@ -424,13 +471,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnShowPortable = document.getElementById('btn-show-portable-info');
   if (btnShowPortable) {
     btnShowPortable.addEventListener('click', () => {
-      alert(
-        '🚀 Portable Desktop Version:\n\n' +
-        'Keine Installation nötig! Starte einfach die Datei "Start-Kanban.cmd" oder "Sunveil.exe" direkt im Ordner.\n\n' +
-        'Vorteile:\n' +
-        '• 100% lokal & privat\n' +
-        '• Unterstützt Offline-Betrieb & Festplatten-Speicherung\n' +
-        '• Integrierter Model Context Protocol (MCP) Server für KI-Assistenten'
+      alert(window.i18n ? window.i18n.t('install_desktop_alert') :
+        '🚀 Windows Desktop & Remote Server Mode:\n\n' +
+        '1. Run "Sunveil.exe" or "Start-Kanban.cmd" for instant local desktop mode.\n' +
+        '2. To connect Sunveil.exe directly to your self-hosted server, put your server URL (e.g. http://192.168.0.21:40293) into data/remote_server.txt.\n' +
+        '3. Or run "Start-Server.cmd" / "docker compose up -d" to host 24/7 for your whole team!'
       );
     });
   }

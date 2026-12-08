@@ -71,7 +71,31 @@ const DATA_DIR = path.join(BASE_DIR, 'data');
 const BOARDS_DIR = path.join(DATA_DIR, 'boards');
 const BOARDS_INDEX_FILE = path.join(DATA_DIR, 'boards_index.json');
 const AUTH_FILE = path.join(DATA_DIR, 'server_auth.json');
+const ERROR_LOG_FILE = path.join(DATA_DIR, 'sunveil-errors.log');
 const DATA_FILE = path.join(DATA_DIR, 'kanban_data.json'); // Legacy & fallback path
+
+function appendErrorLog(source, level, message, details = '') {
+  try {
+    // Rotate log if > 2 MB
+    if (fs.existsSync(ERROR_LOG_FILE) && fs.statSync(ERROR_LOG_FILE).size > 2 * 1024 * 1024) {
+      fs.renameSync(ERROR_LOG_FILE, ERROR_LOG_FILE + '.old');
+    }
+    const ts = new Date().toISOString();
+    const detailStr = details ? ` | ${String(details).replace(/\r?\n/g, ' \\n ').slice(0, 1000)}` : '';
+    const line = `[${ts}] [${level}] [${source}] ${String(message).slice(0, 500)}${detailStr}\n`;
+    fs.appendFileSync(ERROR_LOG_FILE, line, 'utf8');
+  } catch (e) {}
+}
+
+process.on('uncaughtException', (err) => {
+  appendErrorLog('SERVER', 'FATAL', err.message || String(err), err.stack || '');
+  console.error('[UNCAUGHT]', err);
+});
+process.on('unhandledRejection', (reason) => {
+  const msg = reason && reason.message ? reason.message : String(reason);
+  appendErrorLog('SERVER', 'ERROR', 'UnhandledRejection: ' + msg, reason && reason.stack ? reason.stack : '');
+  console.error('[UNHANDLED REJECTION]', reason);
+});
 const GITHUB_CONFIG_FILE = path.join(DATA_DIR, 'github_config.json');
 const PROFILE_DIR = path.join(DATA_DIR, 'profile');
 
@@ -573,7 +597,7 @@ const server = http.createServer(async (req, res) => {
   // Authentication & Session Guard for Protected API Routes
   // --------------------------------------------------------------------------
   const isAuthRoute = pathname.startsWith('/api/auth/');
-  const isPublicRoute = pathname === '/api/ping';
+  const isPublicRoute = pathname === '/api/ping' || pathname === '/api/log';
   const isApiRoute = pathname.startsWith('/api/');
 
   if (isApiRoute && !isAuthRoute && !isPublicRoute) {
@@ -859,6 +883,39 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/ping') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ pong: true, time: Date.now(), isServerMode }));
+    return;
+  }
+
+  // 1b. API: Persistent Error & Bug Log (writes to data/sunveil-errors.log)
+  if (pathname === '/api/log' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 64 * 1024);
+      const entry = JSON.parse(body || '{}');
+      appendErrorLog(
+        `CLIENT:${clientIP}`,
+        (entry.level || 'ERROR').toUpperCase(),
+        entry.message || 'Unknown client error',
+        [entry.context, entry.source, entry.stack].filter(Boolean).join(' | ')
+      );
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ logged: true }));
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/logs' && req.method === 'GET') {
+    try {
+      const content = fs.existsSync(ERROR_LOG_FILE) ? fs.readFileSync(ERROR_LOG_FILE, 'utf8') : '';
+      const lines = content.trim().split('\n').slice(-200).join('\n');
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(lines || '(No errors logged yet)');
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end(e.message);
+    }
     return;
   }
 
@@ -1297,6 +1354,7 @@ const server = http.createServer(async (req, res) => {
     path.join(resolvedBase, 'data', 'profile').toLowerCase(),
     path.join(resolvedBase, 'data', 'webview2_profile').toLowerCase(),
     path.join(resolvedBase, 'data', 'server_auth.json').toLowerCase(),
+    path.join(resolvedBase, 'data', 'sunveil-errors.log').toLowerCase(),
     path.join(resolvedBase, '.git').toLowerCase(),
     path.join(resolvedBase, 'node_modules').toLowerCase(),
     path.join(resolvedBase, '.env').toLowerCase()
