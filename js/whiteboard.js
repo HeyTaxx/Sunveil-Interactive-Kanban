@@ -19,12 +19,6 @@ class WhiteboardEngine {
     this.cssWidth = 1280;
     this.cssHeight = 800;
     this.renderPending = false;
-    this.resizeCanvas();
-
-    if (typeof ResizeObserver !== 'undefined' && this.viewport) {
-      new ResizeObserver(() => this.resizeCanvas()).observe(this.viewport);
-    }
-    window.addEventListener('resize', () => this.resizeCanvas());
 
     // Active tool & styling defaults
     this.currentTool = 'select'; // select | pan | draw-rect | draw-diamond | draw-ellipse | draw-arrow | draw-line | draw-pen | draw-highlighter | draw-text | eraser | laser
@@ -67,6 +61,13 @@ class WhiteboardEngine {
 
     this.initEvents();
     this.initContextMenu();
+
+    // Size canvas AFTER all state arrays (this.strokes, this.selectedIds, etc.) are initialized
+    this.resizeCanvas();
+    if (typeof ResizeObserver !== 'undefined' && this.viewport) {
+      new ResizeObserver(() => this.resizeCanvas()).observe(this.viewport);
+    }
+    window.addEventListener('resize', () => this.resizeCanvas());
   }
 
   // --------------------------------------------------------------------------

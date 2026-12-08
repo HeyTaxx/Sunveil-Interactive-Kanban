@@ -199,25 +199,28 @@
           <input type="text" class="mindmap-title-input" id="mindmap-active-title" value="Card Title">
         </div>
 
-        <!-- Top-Right Canvas Actions (Theme, Library, Export) -->
+        <!-- Top-Right Canvas Actions (Theme, Sketch Style, Library, Export) -->
         <div class="mindmap-view-actions">
-          <button class="canvas-pill-btn" id="btn-toggle-canvas-theme" title="Whiteboard Light / Dark Modus umschalten">
-            <span id="canvas-theme-icon">☀️</span>
-            <span id="canvas-theme-label" data-i18n="canvas_theme_light">Hell</span>
+          <button class="canvas-pill-btn" id="btn-toggle-canvas-theme" title="Toggle Light / Dark Canvas">
+            <span id="canvas-theme-icon" class="pill-svg-icon">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+            </span>
+            <span id="canvas-theme-label" data-i18n="canvas_theme_light">Light</span>
           </button>
-          <button class="canvas-pill-btn" id="btn-toggle-sketch-mode" title="Zeichenstil: Handgezeichnet (Sketch) vs. Clean">
-            <span>✏️</span>
+          <button class="canvas-pill-btn" id="btn-toggle-sketch-mode" title="Toggle Hand-Drawn Sketch vs Clean">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
             <span id="sketch-mode-label" data-i18n="canvas_style_sketch">Sketch</span>
           </button>
-          <button class="canvas-pill-btn primary-pill" id="btn-toggle-library" title="Element-Bibliothek & Vorlagen öffnen">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button class="canvas-pill-btn primary-pill" id="btn-toggle-library" title="Open Element Library">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
             </svg>
-            <span data-i18n="canvas_library">Bibliothek</span>
+            <span data-i18n="canvas_library">Library</span>
           </button>
-          <button class="canvas-pill-btn" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export mindmap as PNG">
-            <span data-i18n="btn_export_mindmap">📷 PNG</span>
+          <button class="canvas-pill-btn" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export PNG">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>PNG</span>
           </button>
         </div>
       </div>
@@ -428,21 +431,37 @@
 
         <!-- Layers (Ebenen) -->
         <div class="prop-section">
-          <label class="prop-label" data-i18n="prop_layers">Ebenen</label>
+          <label class="prop-label" data-i18n="prop_layers">Layers</label>
           <div class="prop-btn-row">
-            <button class="prop-chip" id="btn-layer-back" title="Ganz nach hinten">⤓</button>
-            <button class="prop-chip" id="btn-layer-backward" title="Eine Ebene zurück">↓</button>
-            <button class="prop-chip" id="btn-layer-forward" title="Eine Ebene vor">↑</button>
-            <button class="prop-chip" id="btn-layer-front" title="Ganz nach vorne">⤒</button>
+            <button class="prop-chip" id="btn-layer-back" title="Send to back">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/><line x1="5" y1="21" x2="19" y2="21"/></svg>
+            </button>
+            <button class="prop-chip" id="btn-layer-backward" title="Send backward">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg>
+            </button>
+            <button class="prop-chip" id="btn-layer-forward" title="Bring forward">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+            </button>
+            <button class="prop-chip" id="btn-layer-front" title="Bring to front">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="3" x2="19" y2="3"/><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+            </button>
           </div>
         </div>
 
         <!-- Quick Actions for Selection -->
         <div class="prop-section prop-actions-row">
-          <button class="prop-chip" id="btn-prop-duplicate" title="Auswahl duplizieren (Strg+D)">❐</button>
-          <button class="prop-chip" id="btn-prop-to-card" title="Auswahl als neue Kanban-Karte anlegen">📌</button>
-          <button class="prop-chip" id="btn-prop-save-lib" title="Auswahl in Bibliothek speichern">⭐</button>
-          <button class="prop-chip danger" id="btn-prop-delete" title="Auswahl löschen (Entf)">🗑️</button>
+          <button class="prop-chip" id="btn-prop-duplicate" title="Duplicate (Ctrl+D)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          </button>
+          <button class="prop-chip" id="btn-prop-to-card" title="Create Kanban Card from selection">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+          </button>
+          <button class="prop-chip" id="btn-prop-save-lib" title="Save to Library">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </button>
+          <button class="prop-chip danger" id="btn-prop-delete" title="Delete selection (Del)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>
         </div>
       </aside>
 
@@ -464,7 +483,7 @@
           <button class="pill-zoom-val" id="btn-zoom-reset" data-i18n-title="btn_zoom_reset_title" title="Reset zoom"><span id="zoom-level-text">100%</span></button>
           <button class="pill-icon-btn" id="btn-zoom-in" data-i18n-title="btn_zoom_in_title" title="Zoom in">+</button>
           <button class="pill-center-btn" id="btn-center-canvas" data-i18n-title="btn_center_canvas_title" title="Jump back to main card position (C)">
-            <span>🎯</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
             <span data-i18n="btn_center_canvas">Center</span>
           </button>
         </div>
@@ -1104,14 +1123,13 @@
   </div>
 
   <!-- Modal: Create New Board / Workspace -->
-  <div class="modal-overlay" id="modal-create-board" style="display:none;">
-    <div class="modal-dialog" style="max-width: 480px;">
+  <div class="modal-backdrop" id="modal-create-board" style="display:none;">
+    <div class="modal-dialog" style="max-width: 460px;">
       <div class="modal-header">
         <div class="modal-title-group">
-          <h2 class="modal-title" data-i18n="workspace_modal_title">Neues Board erstellen</h2>
-          <span class="modal-subtitle">Erstelle einen neuen isolierten Arbeitsbereich</span>
+          <h3 data-i18n="workspace_modal_title">Create New Board</h3>
         </div>
-        <button class="modal-close-btn" id="btn-close-create-board">&times;</button>
+        <button class="btn-close" id="btn-close-create-board">&times;</button>
       </div>
       <div class="modal-body" style="padding: 20px;">
         <div class="form-group" style="margin-bottom: 16px;">
@@ -1148,7 +1166,7 @@
   </div>
 
   <!-- Modal: Server Login & Setup Security -->
-  <div class="modal-overlay" id="modal-server-login" style="display:none; z-index:9999; backdrop-filter:blur(10px); background:rgba(0,0,0,0.75);">
+  <div class="modal-backdrop" id="modal-server-login" style="display:none; z-index:9999;">
     <div class="modal-dialog" style="max-width: 440px; border-color: rgba(99,102,241,0.5); box-shadow: 0 0 40px rgba(99,102,241,0.25);">
       <div class="modal-header">
         <div class="modal-title-group">
