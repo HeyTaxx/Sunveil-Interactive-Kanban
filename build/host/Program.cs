@@ -117,11 +117,11 @@ namespace Sunveil.Host
                     }
                 }
 
-                Text = "Sunveil - Interactive Kanban & Mindmap";
+                Text = "Sunveil";
                 StartPosition = FormStartPosition.CenterScreen;
                 ClientSize = new Size(1540, 960);
                 MinimumSize = new Size(800, 600);
-                BackColor = Color.FromArgb(10, 13, 20); // #0a0d14 matching app dark background
+                BackColor = Color.FromArgb(12, 12, 14); // #0c0c0e matching neutral obsidian background
 
                 // Set application and window icon
                 string iconPath = Path.Combine(_projectDir, "app.ico");
@@ -147,6 +147,19 @@ namespace Sunveil.Host
                     int darkMode = 1;
                     // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
                     DwmSetWindowAttribute(Handle, 20, ref darkMode, sizeof(int));
+
+                    // Windows 11 seamless studio titlebar matching #111114 header & #222227 hairline border
+                    int cornerPref = 2; // DWMWCP_ROUND
+                    DwmSetWindowAttribute(Handle, 33, ref cornerPref, sizeof(int));
+
+                    int borderColor = 0x00272222; // BGR for #222227
+                    DwmSetWindowAttribute(Handle, 34, ref borderColor, sizeof(int));
+
+                    int captionColor = 0x00141111; // BGR for #111114
+                    DwmSetWindowAttribute(Handle, 35, ref captionColor, sizeof(int));
+
+                    int textColor = 0x00EFEDED; // BGR for #ededef
+                    DwmSetWindowAttribute(Handle, 36, ref textColor, sizeof(int));
                 }
                 catch { }
             }
@@ -158,7 +171,7 @@ namespace Sunveil.Host
                     _webView = new WebView2
                     {
                         Dock = DockStyle.Fill,
-                        DefaultBackgroundColor = Color.FromArgb(10, 13, 20)
+                        DefaultBackgroundColor = Color.FromArgb(12, 12, 14) // #0c0c0e
                     };
                     Controls.Add(_webView);
 
