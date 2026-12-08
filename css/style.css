@@ -4,43 +4,45 @@
    ========================================================================== */
 
 :root {
-  --bg-primary: #0a0d14;
-  --bg-secondary: #111622;
-  --bg-tertiary: #182032;
-  --bg-card: #1c2438;
-  --bg-card-hover: #232d46;
-  --bg-glass: rgba(17, 22, 34, 0.85);
-  --bg-glass-card: rgba(28, 36, 56, 0.75);
+  /* True Neutral Obsidian Surface Palette (Linear / Vercel inspired — zero navy/blue tint) */
+  --bg-primary: #0c0c0e;
+  --bg-secondary: #111114;
+  --bg-tertiary: #18181c;
+  --bg-card: #16161a;
+  --bg-card-hover: #1d1d22;
+  --bg-glass: rgba(17, 17, 20, 0.94);
+  --bg-glass-card: rgba(22, 22, 26, 0.92);
 
-  --border-color: rgba(255, 255, 255, 0.08);
-  --border-focus: rgba(99, 102, 241, 0.5);
-  --border-subtle: rgba(255, 255, 255, 0.04);
+  --border-color: #242429;
+  --border-focus: #52525b;
+  --border-subtle: #1b1b20;
 
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
-  --text-dim: #64748b;
+  --text-main: #ededef;
+  --text-muted: #8a8a93;
+  --text-dim: #5c5c66;
 
-  --accent-primary: #6366f1;
-  --accent-glow: rgba(99, 102, 241, 0.25);
-  --accent-cyan: #38bdf8;
-  --accent-emerald: #10b981;
-  --accent-amber: #f59e0b;
-  --accent-rose: #f43f5e;
+  /* Single restrained accent — no neon glow */
+  --accent-primary: #5e6ad2;
+  --accent-glow: rgba(94, 106, 210, 0.14);
+  --accent-cyan: #71717a;
+  --accent-emerald: #22c55e;
+  --accent-amber: #eab308;
+  --accent-rose: #ef4444;
 
-  --tab-height: 42px;
-  --font-display: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --tab-height: 40px;
+  --font-display: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-body: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --font-handwriting: 'Caveat', 'Segoe Print', cursive;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 16px;
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
   --radius-full: 9999px;
 
-  --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.25);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 10px 30px rgba(0, 0, 0, 0.5);
-  --shadow-glow: 0 0 20px rgba(99, 102, 241, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-glow: none;
 }
 
 * {
@@ -3373,6 +3375,384 @@ body {
 #mindmap-view.canvas-light-theme .node-content-editable {
   color: #0f172a;
 }
+
+/* ==========================================================================
+   17. Studio Craft Polish — Zero AI Neon / Gradients / Rainbow Chrome
+   (Linear / Vercel / Raycast Aesthetic)
+   ========================================================================== */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.01em;
+}
+
+/* Quiet, uniform monochrome top header */
+#window-header {
+  background: #111114;
+  border-bottom: 1px solid #222227;
+  padding: 0 12px 0 8px;
+}
+
+.tab-item {
+  height: 32px;
+  font-size: 12.5px;
+  color: #8a8a93;
+  border-radius: 6px 6px 0 0;
+}
+.tab-item.active {
+  background: #0c0c0e;
+  color: #ededef;
+  border-color: #222227;
+  box-shadow: none;
+}
+
+.header-actions {
+  gap: 6px;
+}
+
+/* Strip rainbow colors, gradients & neon glows from ALL header buttons */
+.icon-btn,
+.icon-btn.workspace-btn,
+.icon-btn.live-share-btn,
+.icon-btn.github-btn,
+.icon-btn.mcp-btn,
+.icon-btn.lang-btn {
+  height: 28px !important;
+  padding: 0 9px !important;
+  background: transparent !important;
+  background-image: none !important;
+  border: 1px solid transparent !important;
+  border-radius: 6px !important;
+  color: #9b9ba4 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease !important;
+}
+
+.icon-btn:hover,
+.icon-btn.workspace-btn:hover,
+.icon-btn.live-share-btn:hover,
+.icon-btn.github-btn:hover,
+.icon-btn.mcp-btn:hover,
+.icon-btn.lang-btn:hover {
+  background: #1c1c21 !important;
+  border-color: #2a2a32 !important;
+  color: #ededef !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.icon-btn.workspace-btn {
+  background: #17171b !important;
+  border-color: #26262d !important;
+  color: #ededef !important;
+}
+
+.live-badge {
+  background: #222228 !important;
+  color: #a1a1aa !important;
+  border: 1px solid #2e2e36;
+  font-size: 10px;
+  padding: 0 5px;
+}
+
+.badge-status,
+.server-auth-badge {
+  background: transparent !important;
+  border: 1px solid #222227 !important;
+  color: #8a8a93 !important;
+  height: 26px;
+  padding: 0 8px !important;
+  border-radius: 6px !important;
+  font-size: 11px !important;
+}
+.status-dot,
+.server-dot {
+  box-shadow: none !important;
+  width: 6px !important;
+  height: 6px !important;
+}
+.server-dot {
+  background: #22c55e !important;
+}
+
+/* High-contrast crafted primary button (Vercel / Linear signature) */
+.btn-primary {
+  background: #ededef !important;
+  color: #0c0c0e !important;
+  border: 1px solid #ededef !important;
+  border-radius: 6px !important;
+  font-weight: 600 !important;
+  font-size: 12.5px !important;
+  padding: 6px 12px !important;
+  box-shadow: none !important;
+  transition: background 0.12s ease, opacity 0.12s ease !important;
+}
+.btn-primary:hover {
+  background: #ffffff !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+.btn-secondary {
+  background: #18181c !important;
+  color: #d4d4d8 !important;
+  border: 1px solid #2a2a32 !important;
+  border-radius: 6px !important;
+  font-size: 12.5px !important;
+  box-shadow: none !important;
+}
+.btn-secondary:hover {
+  background: #222228 !important;
+  color: #ffffff !important;
+}
+
+/* Kanban Subbar — clean, matte, zero glass blur bloat */
+.kanban-subbar {
+  padding: 14px 24px;
+  background: #0c0c0e;
+  backdrop-filter: none;
+  border-bottom: 1px solid #1d1d22;
+}
+.board-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: #ededef;
+}
+.board-subtitle {
+  font-size: 12px;
+  color: #6e6e77;
+}
+
+.search-box {
+  background: #141418;
+  border: 1px solid #242429;
+  border-radius: 6px;
+  padding: 5px 10px;
+}
+.search-box:focus-within {
+  border-color: #3f3f46;
+  box-shadow: none;
+}
+
+/* Kanban Columns & Cards — architectural, matte, tactile */
+.kanban-columns-container {
+  padding: 18px 24px;
+  gap: 14px;
+}
+
+.kanban-column {
+  background: #111114;
+  border: 1px solid #1e1e23;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.column-header {
+  padding: 11px 12px 9px;
+  border-bottom: 1px solid #1b1b20;
+}
+.column-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e4e4e7;
+  letter-spacing: -0.01em;
+}
+.column-count {
+  background: #1b1b20;
+  color: #71717a;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+}
+
+.kanban-card {
+  background: #17171b;
+  border: 1px solid #232329;
+  border-radius: 7px;
+  padding: 11px 12px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.kanban-card:hover {
+  background: #1c1c21;
+  border-color: #34343e;
+  transform: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.card-title-editable {
+  font-size: 13px;
+  font-weight: 500;
+  color: #e4e4e7;
+  line-height: 1.4;
+}
+
+.card-mindmap-hint {
+  background: #1f1f25;
+  color: #a1a1aa;
+  border: 1px solid #2a2a32;
+  border-radius: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 6px;
+}
+.kanban-card:hover .card-mindmap-hint {
+  color: #ededef;
+  border-color: #3f3f46;
+}
+
+.column-footer {
+  background: #111114;
+  border-top: 1px solid #1b1b20;
+  padding: 8px 10px 10px;
+}
+.btn-add-card-inline {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #71717a;
+  border-radius: 6px;
+  padding: 7px;
+  font-size: 12px;
+}
+.btn-add-card-inline:hover {
+  background: #1a1a1f;
+  border-color: #27272f;
+  color: #e4e4e7;
+}
+
+/* Mindmap Nodes — remove purple-cyan gradient, make crisp & editorial */
+.mind-node {
+  background: #16161a;
+  border: 1px solid #27272e;
+  border-radius: 9px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.mind-node:hover {
+  border-color: #3f3f4a;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+.mind-node.selected {
+  border-color: #5e6ad2;
+  box-shadow: 0 0 0 2px rgba(94, 106, 210, 0.25);
+}
+.mind-node.center-root-node {
+  background: #18181d;
+  border: 1.5px solid #3f3f4a;
+  border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.center-badge {
+  background: #27272e;
+  color: #a1a1aa;
+  border: 1px solid #35353f;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+}
+
+/* Excalidraw Toolbar & Inspector in pure neutral obsidian */
+.mindmap-subbar {
+  background: #111114;
+  border-bottom: 1px solid #1f1f25;
+  height: 46px;
+}
+.mindmap-card-badge {
+  background: #1c1c21;
+  color: #a1a1aa;
+  border: 1px solid #27272e;
+  border-radius: 5px;
+}
+.floating-toolbar.excalidraw-toolbar,
+.canvas-properties-panel,
+.floating-pill-group,
+.canvas-library-drawer,
+.canvas-context-menu {
+  background: #131317;
+  border: 1px solid #25252c;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+.canvas-pill-btn {
+  background: #16161b;
+  border-color: #25252c;
+  color: #a1a1aa;
+}
+.canvas-pill-btn:hover {
+  background: #1e1e24;
+  border-color: #34343e;
+  color: #ededef;
+}
+.canvas-pill-btn.active,
+.canvas-pill-btn.primary-pill {
+  background: #1f1f26;
+  border-color: #3f3f4a;
+  color: #ededef;
+}
+.excalidraw-toolbar .tool-btn.active {
+  background: #24242d;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1px #3f3f4a;
+}
+.pill-center-btn {
+  background: #1c1c22;
+  border-color: #2a2a33;
+  color: #d4d4d8;
+}
+.pill-center-btn:hover {
+  background: #272730;
+  color: #ffffff;
+}
+
+/* Quiet, understated Footer Status Bar (VS Code / Linear style) */
+#app-footer {
+  height: 28px;
+  background: #111114;
+  border-top: 1px solid #1e1e23;
+  padding: 0 12px;
+  font-size: 11px;
+  color: #6e6e77;
+}
+.footer-brand-btn {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 6px !important;
+  color: #71717a !important;
+  gap: 5px !important;
+}
+.footer-brand-btn:hover {
+  background: #1a1a1f !important;
+  color: #d4d4d8 !important;
+  transform: none !important;
+}
+.footer-brand-btn .brand-title {
+  color: #a1a1aa;
+  font-weight: 600;
+}
+.install-pill-badge {
+  background: #1c1c21 !important;
+  color: #a1a1aa !important;
+  border: 1px solid #2a2a32 !important;
+  padding: 1px 6px !important;
+  border-radius: 4px !important;
+  font-size: 10px !important;
+}
+.footer-status-pill {
+  background: transparent !important;
+  border: none !important;
+  color: #71717a !important;
+}
+.footer-status-pill:hover {
+  color: #d4d4d8 !important;
+  background: #1a1a1f !important;
+}
+.version-pill {
+  color: #52525b !important;
+}
+
 
 
 
