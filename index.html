@@ -143,6 +143,23 @@
         <span style="font-size:11px; opacity:0.7;">Ctrl+K</span>
       </button>
 
+      <!-- Global Notification Center (Bell) -->
+      <div class="notif-dropdown-wrap" style="position:relative;">
+        <button class="icon-btn" id="btn-open-notifications" title="Notifications & Overdue Alerts">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="notif-dot" id="notif-unread-dot" style="display:none;"></span>
+        </button>
+        <div class="notif-popover" id="notif-popover" style="display:none;">
+          <div class="notif-header"><span>Notifications</span><button class="btn-link-sm" id="btn-clear-notifs">Clear</button></div>
+          <div class="notif-list" id="notif-list"></div>
+        </div>
+      </div>
+
+      <!-- Focus / Zen Mode Toggle (F) -->
+      <button class="icon-btn" id="btn-toggle-zen" title="Focus / Zen Mode (F)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+
       <!-- Activity & Archive Drawer -->
       <button class="icon-btn" id="btn-open-utility-drawer" title="Activity Feed & Archive">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
@@ -179,12 +196,37 @@
           <span class="board-subtitle" data-i18n="board_subtitle">Double-click any card to open its visual mindmap & canvas</span>
         </div>
         <div class="board-controls">
-          <!-- View Switcher: Board / List / Calendar -->
+          <!-- View Switcher: Board / List / Calendar / Analytics -->
           <div class="view-switcher" id="kanban-view-switcher">
             <button class="view-tab active" data-view="board" title="Kanban Board View">Board</button>
             <button class="view-tab" data-view="list" title="Table / List View">List</button>
             <button class="view-tab" data-view="calendar" title="Due Date Calendar View">Calendar</button>
+            <button class="view-tab" data-view="analytics" title="Sprint & Cycle Analytics">Analytics</button>
           </div>
+
+          <!-- Swimlanes Selector -->
+          <select id="kanban-swimlane-select" class="compact-select" title="Group horizontally by Swimlanes">
+            <option value="none">No Swimlanes</option>
+            <option value="priority">Swimlanes: Priority</option>
+            <option value="assignee">Swimlanes: Assignee</option>
+          </select>
+
+          <!-- Board Theme Selector -->
+          <select id="board-theme-select" class="compact-select" title="Board Theme">
+            <option value="obsidian">Obsidian</option>
+            <option value="charcoal">Warm Charcoal</option>
+            <option value="slate">Midnight Slate</option>
+            <option value="light">Paper Light</option>
+          </select>
+
+          <!-- Card Templates Quick Picker -->
+          <select id="card-template-picker" class="compact-select" title="Create Card from Template">
+            <option value="">+ Template...</option>
+            <option value="bug">Bug Report</option>
+            <option value="feature">Feature Spec</option>
+            <option value="asset">Game / Art Asset</option>
+            <option value="sprint">Sprint Review</option>
+          </select>
 
           <!-- Priority Filter -->
           <select id="card-priority-filter" class="compact-select" title="Filter by Priority">
@@ -218,6 +260,29 @@
 
       <!-- Calendar / Timeline View -->
       <div class="kanban-alt-view" id="kanban-calendar-view" style="display:none;"></div>
+
+      <!-- Sprint & Analytics View -->
+      <div class="kanban-alt-view" id="kanban-analytics-view" style="display:none;"></div>
+
+      <!-- Swimlanes View Container -->
+      <div class="kanban-alt-view" id="kanban-swimlanes-view" style="display:none;"></div>
+
+      <!-- Floating Bulk-Select Action Bar (Shift+Click cards) -->
+      <div class="bulk-action-bar" id="bulk-action-bar" style="display:none;">
+        <span id="bulk-count-label">0 selected</span>
+        <select id="bulk-move-col" class="compact-select"></select>
+        <button class="btn btn-secondary" id="btn-bulk-move">Move</button>
+        <select id="bulk-set-prio" class="compact-select">
+          <option value="urgent">Urgent</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+          <option value="none">No Priority</option>
+        </select>
+        <button class="btn btn-secondary" id="btn-bulk-prio">Set Priority</button>
+        <button class="btn btn-secondary danger-text" id="btn-bulk-archive">Archive</button>
+        <button class="btn-link-sm" id="btn-bulk-clear">Cancel</button>
+      </div>
     </section>
 
     <!-- 2. MINDMAP & WHITEBOARD VIEW (Active when a card tab is chosen) -->
@@ -239,6 +304,20 @@
 
         <!-- Top-Right Canvas Actions (Theme, Sketch Style, Library, Export) -->
         <div class="mindmap-view-actions">
+          <button class="canvas-pill-btn" id="btn-open-diagram-gen" title="Text / Mermaid to Diagram Generator">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            <span>Diagram</span>
+          </button>
+          <button class="canvas-pill-btn" id="btn-add-code-node" title="Add Code Snippet Block to Canvas">
+            <span>&lt;/&gt;</span>
+          </button>
+          <button class="canvas-pill-btn" id="btn-add-table-node" title="Add Editable Table to Canvas">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+          </button>
+          <button class="canvas-pill-btn" id="btn-start-presentation" title="Presentation Mode (Fly through nodes/slides)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Present</span>
+          </button>
           <button class="canvas-pill-btn" id="btn-toggle-canvas-theme" title="Toggle Light / Dark Canvas">
             <span id="canvas-theme-icon" class="pill-svg-icon">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
@@ -1284,6 +1363,29 @@
         </div>
       </div>
 
+      <!-- Recurrence, Blocker Dependency & Cover Image -->
+      <div class="drawer-meta-grid">
+        <div class="drawer-field">
+          <label>Recurring</label>
+          <select id="drawer-card-recurrence" class="form-input">
+            <option value="none">None</option>
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly</option>
+            <option value="monthly">Monthly</option>
+          </select>
+        </div>
+        <div class="drawer-field">
+          <label>Blocked By</label>
+          <select id="drawer-card-blocker" class="form-input">
+            <option value="">None</option>
+          </select>
+        </div>
+        <div class="drawer-field">
+          <label>Cover Image</label>
+          <input type="text" id="drawer-card-cover" class="form-input" placeholder="https://... or upload">
+        </div>
+      </div>
+
       <!-- Tags / Labels -->
       <div class="drawer-section">
         <label class="drawer-section-label">Labels</label>
@@ -1457,6 +1559,38 @@
     </div>
   </div>
 
+  <!-- Modal: Text / Mermaid to Diagram Generator -->
+  <div class="modal-backdrop" id="modal-diagram-gen" style="display:none;">
+    <div class="modal-dialog" style="max-width:520px;">
+      <div class="modal-header">
+        <div class="modal-title-group"><h3>Text-to-Diagram Generator</h3></div>
+        <button class="btn-close" id="btn-close-diagram-gen">&times;</button>
+      </div>
+      <div class="modal-body" style="padding:16px;">
+        <p class="muted-small" style="margin-bottom:8px;">Enter arrows (<code>Client -&gt; API -&gt; Database</code>) or bullet points to auto-generate connected shapes or mindmap nodes.</p>
+        <textarea id="diagram-gen-input" class="form-input" rows="6" style="width:100%; font-family:monospace;" placeholder="User -> Auth Server -> Token&#10;Auth Server -> Kanban API -> Storage"></textarea>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <select id="diagram-gen-mode" class="compact-select" style="flex:1;">
+            <option value="whiteboard">Generate Whiteboard Flowchart (Shapes + Arrows)</option>
+            <option value="mindmap">Generate Mindmap Bubbles + Connections</option>
+          </select>
+          <button class="btn btn-primary" id="btn-run-diagram-gen">Generate</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Presentation Mode HUD (Slides) -->
+  <div class="presentation-hud" id="presentation-hud" style="display:none;">
+    <button class="pill-icon-btn" id="btn-slide-prev">←</button>
+    <span id="slide-counter-label" style="font-size:12px; font-weight:600; padding:0 8px;">Slide 1 / 1</span>
+    <button class="pill-icon-btn" id="btn-slide-next">→</button>
+    <button class="btn-link-sm" id="btn-slide-exit" style="margin-left:8px;">Exit (Esc)</button>
+  </div>
+
+  <!-- Floating Exit Zen Mode Pill -->
+  <button class="zen-exit-pill" id="btn-exit-zen" style="display:none;">Exit Zen Mode (F)</button>
+
   <!-- Notification Toast -->
   <div id="toast-notification" class="toast-popup">
     <span id="toast-message">Notification</span>
@@ -1472,6 +1606,7 @@
   <script src="js/github.js"></script>
   <script src="js/kanban.js"></script>
   <script src="js/features.js"></script>
+  <script src="js/studio-extras.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

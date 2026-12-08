@@ -968,6 +968,45 @@ class MindmapEngine {
     this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Link hinzugefügt');
   }
 
+  addCodeNodeAt(x, y) {
+    const newNode = {
+      id: 'node-code-' + Date.now(),
+      type: 'code',
+      title: 'Code Snippet',
+      language: 'js',
+      content: '// Write code here...\nfunction init() {\n  return true;\n}',
+      x: x,
+      y: y,
+      color: '#5e6ad2'
+    };
+    this.nodes.push(newNode);
+    this.renderNodes();
+    this.renderConnections();
+    this.saveMindmap();
+    this.showToast('Code block added');
+  }
+
+  addTableNodeAt(x, y) {
+    const newNode = {
+      id: 'node-table-' + Date.now(),
+      type: 'table',
+      title: 'Data Table',
+      rows: [
+        ['Item', 'Status', 'Owner'],
+        ['Task A', 'In Progress', 'Team'],
+        ['Task B', 'Planned', '—']
+      ],
+      x: x,
+      y: y,
+      color: '#22c55e'
+    };
+    this.nodes.push(newNode);
+    this.renderNodes();
+    this.renderConnections();
+    this.saveMindmap();
+    this.showToast('Table added');
+  }
+
   deleteNode(nodeId) {
     const node = this.nodes.find(n => n.id === nodeId);
     if (node && (node.isCenter || node.id === 'center-root')) {
@@ -1041,6 +1080,43 @@ class MindmapEngine {
           <span class="link-url-text">${this.escape(node.url)}</span>
         </a>
       `;
+    } else if (node.type === 'code') {
+      bodyHtml = `
+        <div class="node-header">
+          <span class="node-badge-code">CODE</span>
+          <span class="node-title-editable" contenteditable="true" spellcheck="false">${this.escape(node.title || 'Code Snippet')}</span>
+          <div class="node-actions">
+            <button class="node-btn-sm btn-copy-code" title="Copy code">Copy</button>
+            <button class="node-btn-sm btn-del" title="${tDel}">&times;</button>
+          </div>
+        </div>
+        <pre class="node-code-editable" contenteditable="true" spellcheck="false">${this.escape(node.content || '')}</pre>
+      `;
+    } else if (node.type === 'table') {
+      const rows = Array.isArray(node.rows) && node.rows.length ? node.rows : [['Col 1', 'Col 2'], ['', '']];
+      node.rows = rows;
+      const rowsHtml = rows.map((row, rIdx) => `
+        <tr>
+          ${row.map((cell, cIdx) => {
+            const tag = rIdx === 0 ? 'th' : 'td';
+            return `<${tag} contenteditable="true" spellcheck="false" data-r="${rIdx}" data-c="${cIdx}">${this.escape(cell)}</${tag}>`;
+          }).join('')}
+        </tr>
+      `).join('');
+      bodyHtml = `
+        <div class="node-header">
+          <span class="node-badge-table">TABLE</span>
+          <span class="node-title-editable" contenteditable="true" spellcheck="false">${this.escape(node.title || 'Table')}</span>
+          <div class="node-actions">
+            <button class="node-btn-sm btn-add-row" title="Add Row">+R</button>
+            <button class="node-btn-sm btn-add-col" title="Add Column">+C</button>
+            <button class="node-btn-sm btn-del" title="${tDel}">&times;</button>
+          </div>
+        </div>
+        <div class="node-table-wrap">
+          <table class="node-table">${rowsHtml}</table>
+        </div>
+      `;
     } else {
       // Standard Bubble / Note
       bodyHtml = `
@@ -1071,7 +1147,7 @@ class MindmapEngine {
         this.startConnecting(node.id, e);
         return;
       }
-      if (e.target.isContentEditable || e.target.closest('.btn-del') || e.target.closest('a')) {
+      if (e.target.isContentEditable || e.target.closest('.btn-del') || e.target.closest('.node-btn-sm') || e.target.closest('a')) {
         return; // Don't drag when interacting with text or buttons
       }
       if (e.button === 0) {
@@ -1112,6 +1188,62 @@ class MindmapEngine {
       contentEl.addEventListener('blur', () => {
         this.saveMindmap();
       });
+    }
+
+    const codeEl = el.querySelector('.node-code-editable');
+    if (codeEl) {
+      codeEl.addEventListener('input', () => {
+        node.content = codeEl.textContent;
+        this.saveMindmap();
+      });
+      codeEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          document.execCommand('insertText', false, '  ');
+        }
+      });
+      const copyBtn = el.querySelector('.btn-copy-code');
+      if (copyBtn) {
+        copyBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (navigator.clipboard) navigator.clipboard.writeText(node.content || '');
+          this.showToast('Code copied');
+        };
+      }
+    }
+
+    if (node.type === 'table') {
+      el.querySelectorAll('th[data-r], td[data-r]').forEach(cell => {
+        cell.addEventListener('input', () => {
+          const r = parseInt(cell.dataset.r, 10);
+          const c = parseInt(cell.dataset.c, 10);
+          if (node.rows[r]) {
+            node.rows[r][c] = cell.textContent;
+            this.saveMindmap();
+          }
+        });
+      });
+      const btnRow = el.querySelector('.btn-add-row');
+      if (btnRow) {
+        btnRow.onclick = (e) => {
+          e.stopPropagation();
+          const cols = node.rows[0] ? node.rows[0].length : 2;
+          node.rows.push(new Array(cols).fill(''));
+          this.renderNodes();
+          this.renderConnections();
+          this.saveMindmap();
+        };
+      }
+      const btnCol = el.querySelector('.btn-add-col');
+      if (btnCol) {
+        btnCol.onclick = (e) => {
+          e.stopPropagation();
+          node.rows.forEach((row, idx) => row.push(idx === 0 ? `Col ${row.length + 1}` : ''));
+          this.renderNodes();
+          this.renderConnections();
+          this.saveMindmap();
+        };
+      }
     }
 
     // Delete button

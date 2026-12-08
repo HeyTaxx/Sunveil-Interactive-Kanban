@@ -101,6 +101,9 @@ class KanbanEngine {
     if (window.sunveilFeatures && window.sunveilFeatures.renderActiveAltView) {
       window.sunveilFeatures.renderActiveAltView();
     }
+    if (window.studioExtras && window.studioExtras.onBoardRendered) {
+      window.studioExtras.onBoardRendered();
+    }
   }
 
   createColumnElement(column) {
@@ -261,23 +264,59 @@ class KanbanEngine {
       }
     });
 
-    // Add card action (available from both footer button and header '+' button)
+    // Inline Quick-Add Composer (replaces jarring browser prompt!)
     const triggerAddCard = () => {
-      const promptMsg = window.i18n ? window.i18n.t('prompt_card_title') : 'Kartentitel eingeben:';
-      const defaultTitle = window.i18n ? window.i18n.t('default_new_card') : 'Neue Aufgabe';
-      const title = prompt(promptMsg, defaultTitle);
-      if (title) {
-        window.store.addCard(column.id, title);
+      const footer = colEl.querySelector('.column-footer');
+      if (!footer || footer.querySelector('.inline-card-composer')) {
+        const existingInput = footer && footer.querySelector('.inline-card-composer input');
+        if (existingInput) existingInput.focus();
+        return;
+      }
+      const addBtn = footer.querySelector('.btn-add-card-inline');
+      if (addBtn) addBtn.style.display = 'none';
+
+      const composer = document.createElement('div');
+      composer.className = 'inline-card-composer';
+      composer.innerHTML = `
+        <input type="text" class="form-input inline-add-input" placeholder="Card title... (Enter to add, Esc to close)">
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <button class="btn btn-primary" style="flex:1; justify-content:center; padding:4px 8px;">Add</button>
+          <button class="btn btn-secondary" style="padding:4px 8px;">&times;</button>
+        </div>
+      `;
+      footer.appendChild(composer);
+      const inp = composer.querySelector('input');
+      const submitBtn = composer.querySelector('.btn-primary');
+      const cancelBtn = composer.querySelector('.btn-secondary');
+
+      const closeComposer = () => {
+        composer.remove();
+        if (addBtn) addBtn.style.display = '';
+      };
+      const commit = () => {
+        const val = inp.value.trim();
+        if (!val) { closeComposer(); return; }
+        window.store.addCard(column.id, val);
+        window.store.logActivity(`Created "${val}"`);
         this.render();
-        // Scroll the column's card list smoothly to the new card
         setTimeout(() => {
           const updatedCol = document.querySelector(`.kanban-column[data-column-id="${column.id}"]`);
           if (updatedCol) {
             const list = updatedCol.querySelector('.cards-list');
             if (list) list.scrollTop = list.scrollHeight;
+            const nextBtn = updatedCol.querySelector('.btn-add-card-inline');
+            if (nextBtn) nextBtn.click(); // Rapid-entry loop!
           }
-        }, 30);
-      }
+        }, 25);
+      };
+
+      submitBtn.addEventListener('click', commit);
+      cancelBtn.addEventListener('click', closeComposer);
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); commit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); closeComposer(); }
+      });
+      setTimeout(() => inp.focus(), 10);
     };
 
     const addCardBtn = colEl.querySelector('.btn-add-card-inline');
@@ -389,10 +428,37 @@ class KanbanEngine {
       ? `<span class="indicator-item" title="Time tracked">${timeMins}m</span>`
       : '';
 
+    // Cover Image Banner
+    const coverHtml = card.coverImage
+      ? `<div class="card-cover-banner"><img src="${this.escape(card.coverImage)}" alt="" loading="lazy"></div>`
+      : '';
+
+    // Blocked Dependency Badge (auto-clears once blocker card is in the last column)
+    let blockedHtml = '';
+    if (card.blockedBy) {
+      const blocker = window.store.getCard(card.blockedBy);
+      const lastCol = window.store.data.columns[window.store.data.columns.length - 1];
+      if (blocker && (!lastCol || blocker.columnId !== lastCol.id)) {
+        blockedHtml = `<span class="card-meta-pill overdue" title="Blocked by: ${this.escape(blocker.title)}">BLOCKED</span>`;
+      }
+    }
+
+    // Recurring Badge
+    const recurHtml = (card.recurrence && card.recurrence !== 'none')
+      ? `<span class="card-meta-pill" title="Recurring: ${card.recurrence}">↻ ${card.recurrence}</span>`
+      : '';
+
+    if (window.studioExtras && window.studioExtras.isBulkSelected && window.studioExtras.isBulkSelected(card.id)) {
+      cardEl.classList.add('bulk-selected');
+    }
+
     cardEl.innerHTML = `
+      ${coverHtml}
       <div class="card-top-badges">
+        ${blockedHtml}
         ${prioHtml}
         ${dueHtml}
+        ${recurHtml}
         ${githubBadgeHtml}
         ${tagsHtml}
       </div>
@@ -439,6 +505,15 @@ class KanbanEngine {
         if (window.sunveilFeatures) window.sunveilFeatures.openCardDrawer(card.id);
       });
     }
+
+    // Shift + Click for Bulk Multi-Select
+    cardEl.addEventListener('click', (e) => {
+      if (e.shiftKey && window.studioExtras) {
+        e.preventDefault();
+        e.stopPropagation();
+        window.studioExtras.toggleBulkSelect(card.id);
+      }
+    });
 
     // Direct inline title editing with auto-save
     const cardTitleEl = cardEl.querySelector('.card-title-text');

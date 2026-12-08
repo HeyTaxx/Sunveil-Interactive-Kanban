@@ -29,9 +29,9 @@
   "cards": [
     {
       "id": "card-1793310246646",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Szenario: Küche (Der Mikrowellen-Coup)",
-      "order": 0,
+      "order": 4,
       "tags": [
         {
           "id": "tag-szenario",
@@ -82,9 +82,9 @@
     },
     {
       "id": "card-1793310246661",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Szenario: Wohnzimmer / TV-Rack",
-      "order": 1,
+      "order": 5,
       "tags": [
         {
           "id": "tag-szenario",
@@ -130,9 +130,9 @@
     },
     {
       "id": "card-1793310246676",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Szenario: Werkstatt / Garage",
-      "order": 2,
+      "order": 6,
       "tags": [
         {
           "id": "tag-szenario",
@@ -178,9 +178,9 @@
     },
     {
       "id": "card-1793310246691",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Szenario: Garten / Landezone",
-      "order": 3,
+      "order": 7,
       "tags": [
         {
           "id": "tag-szenario",
@@ -226,9 +226,9 @@
     },
     {
       "id": "card-1793310246706",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Mechanik: Riesen-Schlaf & Geräusch-Pegel",
-      "order": 4,
+      "order": 8,
       "tags": [
         {
           "id": "tag-gameplay",
@@ -279,9 +279,9 @@
     },
     {
       "id": "card-1793310246721",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Mechanik: Trage-System & Physik",
-      "order": 5,
+      "order": 9,
       "tags": [
         {
           "id": "tag-gameplay",
@@ -332,9 +332,9 @@
     },
     {
       "id": "card-1793310246736",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Klassen-Synergien (Fähigkeiten)",
-      "order": 6,
+      "order": 10,
       "tags": [
         {
           "id": "tag-klassen",
@@ -380,9 +380,9 @@
     },
     {
       "id": "card-1793310246751",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Visuelle Identität: Stylized 3D (No Outlines)",
-      "order": 7,
+      "order": 11,
       "tags": [
         {
           "id": "tag-artstyle",
@@ -428,9 +428,9 @@
     },
     {
       "id": "card-1793310246766",
-      "columnId": "col-1793310064824",
+      "columnId": "col-1793310069524",
       "title": "Skalierung & Größenverhältnisse korrigieren",
-      "order": 0,
+      "order": 13,
       "tags": [
         {
           "id": "tag-rigging",
@@ -481,9 +481,9 @@
     },
     {
       "id": "card-1793310246781",
-      "columnId": "col-1793310989309",
+      "columnId": "col-1793310069524",
       "title": "3D-Assets: Augen-System & Lider",
-      "order": 0,
+      "order": 18,
       "tags": [
         {
           "id": "tag-3dasset",
@@ -534,9 +534,9 @@
     },
     {
       "id": "card-1793310246796",
-      "columnId": "col-1793310989309",
+      "columnId": "col-1793310069524",
       "title": "Mund-Spritesheet & Shadersystem",
-      "order": 1,
+      "order": 19,
       "tags": [
         {
           "id": "tag-shader",
@@ -587,9 +587,9 @@
     },
     {
       "id": "card-1793310246811",
-      "columnId": "col-1793310064824",
+      "columnId": "col-1793310069524",
       "title": "Alien-Meshes bereinigen (Kahle Köpfe)",
-      "order": 1,
+      "order": 20,
       "tags": [
         {
           "id": "tag-3dmodel",
@@ -635,9 +635,9 @@
     },
     {
       "id": "card-1793310246826",
-      "columnId": "col-1793310064824",
+      "columnId": "col-1793310069524",
       "title": "HUD & UI: Klassen-, Geräusch- & Hotbar-Anzeigen",
-      "order": 2,
+      "order": 14,
       "tags": [
         {
           "id": "tag-ui",
@@ -688,9 +688,9 @@
     },
     {
       "id": "card-1793310246841",
-      "columnId": "col-1793310083078",
+      "columnId": "col-1793310069524",
       "title": "Multiplayer: Netcode & Physik-Synchronisation",
-      "order": 0,
+      "order": 15,
       "tags": [
         {
           "id": "tag-multiplayer",
@@ -741,9 +741,9 @@
     },
     {
       "id": "card-1793310246856",
-      "columnId": "col-1793310083078",
+      "columnId": "col-1793310069524",
       "title": "Performance: GPU Occlusion Culling & LOD",
-      "order": 1,
+      "order": 16,
       "tags": [
         {
           "id": "tag-performance",
@@ -842,9 +842,9 @@
     },
     {
       "id": "card-1793310246886",
-      "columnId": "col-1793310083078",
+      "columnId": "col-1793310069524",
       "title": "Loadingscreen: UFO TO GO Art & Animation",
-      "order": 2,
+      "order": 17,
       "tags": [
         {
           "id": "tag-ui",
@@ -1078,9 +1078,9 @@
     },
     {
       "id": "card-1793311127567",
-      "columnId": "col-1793310064824",
+      "columnId": "col-1793310069524",
       "title": "Modelle verbessern",
-      "order": 3,
+      "order": 21,
       "tags": [],
       "mindmap": {
         "nodes": [
@@ -1101,9 +1101,9 @@
     },
     {
       "id": "card-1793311583288",
-      "columnId": "col-1793310067522",
+      "columnId": "col-1793310069524",
       "title": "Controller Support",
-      "order": 9,
+      "order": 12,
       "tags": [],
       "mindmap": {
         "nodes": [
@@ -1119,6 +1119,266 @@
           }
         ],
         "connections": [],
+        "drawings": []
+      }
+    },
+    {
+      "id": "card-1794777662871",
+      "columnId": "col-1793310069524",
+      "title": "Haus-Generierung: 2. Stock Wand-Clipping behoben",
+      "order": 22,
+      "tags": [
+        {
+          "name": "Level-Design",
+          "color": "#6366f1"
+        },
+        {
+          "name": "Bugfix",
+          "color": "#6366f1"
+        },
+        {
+          "name": "Generation",
+          "color": "#f59e0b"
+        }
+      ],
+      "mindmap": {
+        "nodes": [
+          {
+            "id": "center-root",
+            "isCenter": true,
+            "type": "bubble",
+            "title": "Haus-Generierung: 2. Stock Wand-Clipping behoben",
+            "content": "Zentrale Mindmap für diese Aufgabe.",
+            "x": 4800,
+            "y": 4800,
+            "color": "#10b981"
+          },
+          {
+            "id": "node-1794777662871",
+            "type": "bubble",
+            "title": "Notiz / Details",
+            "content": "Floor 1 Interior-Wände enden nun exakt unter der 0.32m Geschossdecke (5.28m). Floor 2 Boden-Finish deckt die Räume lückenlos ab, kein Durchscheinen oder Z-Fighting mehr.",
+            "x": 4420,
+            "y": 4720,
+            "color": "#38bdf8"
+          }
+        ],
+        "connections": [
+          {
+            "id": "conn-1794777662871",
+            "fromId": "center-root",
+            "toId": "node-1794777662871",
+            "color": "#38bdf8"
+          }
+        ],
+        "drawings": []
+      }
+    },
+    {
+      "id": "card-1794777668008",
+      "columnId": "col-1793310069524",
+      "title": "Entwickler-Regelwerk: JSON Prop-Spawns (house_prop_rules.json)",
+      "order": 23,
+      "tags": [
+        {
+          "name": "Tooling",
+          "color": "#f59e0b"
+        },
+        {
+          "name": "Generation",
+          "color": "#8b5cf6"
+        },
+        {
+          "name": "Props",
+          "color": "#6366f1"
+        }
+      ],
+      "mindmap": {
+        "nodes": [
+          {
+            "id": "center-root",
+            "isCenter": true,
+            "type": "bubble",
+            "title": "Entwickler-Regelwerk: JSON Prop-Spawns (house_prop_rules.json)",
+            "content": "Zentrale Mindmap für diese Aufgabe.",
+            "x": 4800,
+            "y": 4800,
+            "color": "#10b981"
+          },
+          {
+            "id": "node-1794777668008",
+            "type": "bubble",
+            "title": "Notiz / Details",
+            "content": "JSON-basiertes Regelwerk für alle Räume (Küche, Wohnzimmer, Werkstatt, etc.) mit Slots, Modellauswahl aus GLB-Pools und custom_developer_spawns Sektion für eigene Objekte mit automatischer Kletter-Kollision.",
+            "x": 4420,
+            "y": 4720,
+            "color": "#38bdf8"
+          }
+        ],
+        "connections": [
+          {
+            "id": "conn-1794777668008",
+            "fromId": "center-root",
+            "toId": "node-1794777668008",
+            "color": "#38bdf8"
+          }
+        ],
+        "drawings": []
+      }
+    },
+    {
+      "id": "card-1794777673797",
+      "columnId": "col-1793310069524",
+      "title": "Alien Call [Q] & Oberflächen-Marker Fix",
+      "order": 24,
+      "tags": [
+        {
+          "name": "Gameplay",
+          "color": "#38bdf8"
+        },
+        {
+          "name": "Ping",
+          "color": "#f59e0b"
+        },
+        {
+          "name": "Audio",
+          "color": "#6366f1"
+        }
+      ],
+      "mindmap": {
+        "nodes": [
+          {
+            "id": "center-root",
+            "isCenter": true,
+            "type": "bubble",
+            "title": "Alien Call [Q] & Oberflächen-Marker Fix",
+            "content": "Zentrale Mindmap für diese Aufgabe.",
+            "x": 4800,
+            "y": 4800,
+            "color": "#10b981"
+          },
+          {
+            "id": "node-1794777673797",
+            "type": "bubble",
+            "title": "Notiz / Details",
+            "content": "Q löst nun Alien-Vokalisation und Chatter-Gesichtsanimation aus. World-Ping-Marker schließt den Spieler aus und liegt exakt plan auf Boden und Oberflächen an.",
+            "x": 4420,
+            "y": 4720,
+            "color": "#38bdf8"
+          }
+        ],
+        "connections": [
+          {
+            "id": "conn-1794777673797",
+            "fromId": "center-root",
+            "toId": "node-1794777673797",
+            "color": "#38bdf8"
+          }
+        ],
+        "drawings": []
+      }
+    },
+    {
+      "id": "card-1794777679026",
+      "columnId": "col-1793310069524",
+      "title": "Loading Screen: 2D-Editor-Szene & F11 Freecam",
+      "order": 25,
+      "tags": [
+        {
+          "name": "UI",
+          "color": "#38bdf8"
+        },
+        {
+          "name": "Loading",
+          "color": "#38bdf8"
+        },
+        {
+          "name": "Debug",
+          "color": "#ec4899"
+        }
+      ],
+      "mindmap": {
+        "nodes": [
+          {
+            "id": "center-root",
+            "isCenter": true,
+            "type": "bubble",
+            "title": "Loading Screen: 2D-Editor-Szene & F11 Freecam",
+            "content": "Zentrale Mindmap für diese Aufgabe.",
+            "x": 4800,
+            "y": 4800,
+            "color": "#10b981"
+          },
+          {
+            "id": "node-1794777679026",
+            "type": "bubble",
+            "title": "Notiz / Details",
+            "content": "Loading Screen als 'scenes/loading_screen.tscn' im Godot 2D-Editor visuell anpassbar. [F11] aktiviert während des Ladevorgangs eine freie Flugkamera (WASD, Q/E, Shift, Maus), um Generierung & Meshes live zu beobachten.",
+            "x": 4420,
+            "y": 4720,
+            "color": "#38bdf8"
+          }
+        ],
+        "connections": [
+          {
+            "id": "conn-1794777679026",
+            "fromId": "center-root",
+            "toId": "node-1794777679026",
+            "color": "#38bdf8"
+          }
+        ],
+        "drawings": []
+      }
+    },
+    {
+      "id": "card-1794777686031",
+      "columnId": "col-1793310069524",
+      "title": "3D Multiplayer-Lounge mit Meme-TV & Garderobe",
+      "order": 26,
+      "tags": [
+        {
+          "name": "Multiplayer",
+          "color": "#8b5cf6"
+        },
+        {
+          "name": "Lobby",
+          "color": "#ec4899"
+        },
+        {
+          "name": "Level",
+          "color": "#10b981"
+        }
+      ],
+      "mindmap": {
+        "nodes": [
+          {
+            "id": "center-root",
+            "isCenter": true,
+            "type": "bubble",
+            "title": "3D Multiplayer-Lounge mit Meme-TV & Garderobe",
+            "content": "Zentrale Mindmap für diese Aufgabe.",
+            "x": 4800,
+            "y": 4800,
+            "color": "#10b981"
+          },
+          {
+            "id": "node-1794777686031",
+            "type": "bubble",
+            "title": "Notiz / Details",
+            "content": "Begehbare 3D-Lobby vor dem Heist mit Kosmetik-Garderobe ([E] Hüte & Spind), Meme-TV ([E] 5 umschaltbare animierte TV-Kanäle/Memes), Missions-Terminal & Ready-Check sowie 4 Klassen-Podesten zum Schnellwechsel.",
+            "x": 4420,
+            "y": 4720,
+            "color": "#38bdf8"
+          }
+        ],
+        "connections": [
+          {
+            "id": "conn-1794777686032",
+            "fromId": "center-root",
+            "toId": "node-1794777686031",
+            "color": "#38bdf8"
+          }
+        ],
         "drawings": []
       }
     }

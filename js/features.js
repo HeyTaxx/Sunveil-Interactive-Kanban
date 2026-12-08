@@ -79,6 +79,9 @@ class SunveilFeatures {
     bindInput('drawer-card-priority', 'priority', 'change');
     bindInput('drawer-card-due', 'dueDate', 'change');
     bindInput('drawer-card-assignee', 'assignee', 'input');
+    bindInput('drawer-card-recurrence', 'recurrence', 'change');
+    bindInput('drawer-card-blocker', 'blockedBy', 'change');
+    bindInput('drawer-card-cover', 'coverImage', 'input');
     bindInput('drawer-card-desc', 'description', 'input');
 
     // Markdown Preview Toggle
@@ -218,6 +221,17 @@ class SunveilFeatures {
     document.getElementById('drawer-card-priority').value = card.priority || 'none';
     document.getElementById('drawer-card-due').value = card.dueDate || '';
     document.getElementById('drawer-card-assignee').value = card.assignee || '';
+    const recEl = document.getElementById('drawer-card-recurrence');
+    if (recEl) recEl.value = card.recurrence || 'none';
+    const blockerEl = document.getElementById('drawer-card-blocker');
+    if (blockerEl) {
+      const otherCards = (window.store.data.cards || []).filter(c => c.id !== card.id && !c.archived);
+      blockerEl.innerHTML = `<option value="">None</option>` + otherCards
+        .map(c => `<option value="${c.id}" ${card.blockedBy === c.id ? 'selected' : ''}>${this.escape(c.title)}</option>`)
+        .join('');
+    }
+    const coverEl = document.getElementById('drawer-card-cover');
+    if (coverEl) coverEl.value = card.coverImage || '';
     document.getElementById('drawer-card-desc').value = card.description || '';
     document.getElementById('drawer-card-desc').style.display = 'block';
     document.getElementById('drawer-md-preview').style.display = 'none';
@@ -365,17 +379,27 @@ class SunveilFeatures {
       b.classList.toggle('active', b.dataset.view === view);
     });
     const cols = document.getElementById('kanban-columns');
+    const swim = document.getElementById('kanban-swimlanes-view');
     const list = document.getElementById('kanban-list-view');
     const cal = document.getElementById('kanban-calendar-view');
-    if (cols) cols.style.display = view === 'board' ? 'flex' : 'none';
+    const analytics = document.getElementById('kanban-analytics-view');
+
+    const swimMode = window.studioExtras ? window.studioExtras.swimlaneMode : 'none';
+    if (cols) cols.style.display = (view === 'board' && swimMode === 'none') ? 'flex' : 'none';
+    if (swim) swim.style.display = (view === 'board' && swimMode !== 'none') ? 'block' : 'none';
     if (list) list.style.display = view === 'list' ? 'block' : 'none';
     if (cal) cal.style.display = view === 'calendar' ? 'block' : 'none';
+    if (analytics) analytics.style.display = view === 'analytics' ? 'block' : 'none';
     this.renderActiveAltView();
   }
 
   renderActiveAltView() {
     if (this.activeView === 'list') this.renderListView();
     else if (this.activeView === 'calendar') this.renderCalendarView();
+    else if (this.activeView === 'analytics' && window.studioExtras) window.studioExtras.renderAnalyticsView();
+    else if (this.activeView === 'board' && window.studioExtras && window.studioExtras.swimlaneMode !== 'none') {
+      window.studioExtras.renderSwimlanes();
+    }
   }
 
   renderListView() {
