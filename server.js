@@ -23,7 +23,33 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const zlib = require('zlib');
 const { exec, spawn } = require('child_process');
+
+// In-memory cache for static assets (Gzip + ETag) for sub-millisecond serving
+const staticCache = new Map();
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg']);
+
+function sendCompressedJSON(req, res, statusCode, jsonString) {
+  const acceptEnc = req.headers['accept-encoding'] || '';
+  if (acceptEnc.includes('gzip') && jsonString.length > 1024) {
+    const gz = zlib.gzipSync(Buffer.from(jsonString, 'utf8'));
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Encoding': 'gzip',
+      'Vary': 'Accept-Encoding',
+      'Content-Length': gz.length
+    });
+    res.end(gz);
+  } else {
+    const buf = Buffer.from(jsonString, 'utf8');
+    res.writeHead(statusCode, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': buf.length
+    });
+    res.end(buf);
+  }
+}
 
 let _mcp = null;
 function getMcp() {
@@ -867,8 +893,7 @@ const server = http.createServer(async (req, res) => {
     if (fs.existsSync(targetFile)) {
       try {
         const content = fs.readFileSync(targetFile, 'utf8');
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(content);
+        sendCompressedJSON(req, res, 200, content);
         return;
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -878,8 +903,7 @@ const server = http.createServer(async (req, res) => {
     } else {
       // Fallback for board file not existing yet
       const fallback = createBoardTemplate('Project Workspace');
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(fallback));
+      sendCompressedJSON(req, res, 200, JSON.stringify(fallback));
       return;
     }
   }
@@ -1286,15 +1310,57 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  if (fs.existsSync(safePath) && fs.statSync(safePath).isFile()) {
-    const ext = path.extname(safePath).toLowerCase();
-    const mime = MIME_TYPES[ext] || 'application/octet-stream';
-    res.writeHead(200, { 'Content-Type': mime });
-    fs.createReadStream(safePath).pipe(res);
-  } else {
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('404 Not Found');
+  if (fs.existsSync(safePath)) {
+    const stat = fs.statSync(safePath);
+    if (stat.isFile()) {
+      const ext = path.extname(safePath).toLowerCase();
+      const mime = MIME_TYPES[ext] || 'application/octet-stream';
+      const etag = `"${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+
+      // Instant 304 Not Modified if client already has current version
+      if (req.headers['if-none-match'] === etag) {
+        res.writeHead(304, {
+          'ETag': etag,
+          'Cache-Control': 'public, max-age=0, must-revalidate'
+        });
+        res.end();
+        return;
+      }
+
+      // Check or populate in-memory static cache with pre-gzipped buffer
+      let cached = staticCache.get(safePath);
+      if (!cached || cached.mtimeMs !== stat.mtimeMs) {
+        const raw = fs.readFileSync(safePath);
+        const gzip = (COMPRESSIBLE_EXTS.has(ext) && raw.length > 512) ? zlib.gzipSync(raw) : null;
+        cached = { mtimeMs: stat.mtimeMs, etag, raw, gzip, mime };
+        staticCache.set(safePath, cached);
+      }
+
+      const acceptEnc = req.headers['accept-encoding'] || '';
+      if (cached.gzip && acceptEnc.includes('gzip')) {
+        res.writeHead(200, {
+          'Content-Type': cached.mime,
+          'Content-Encoding': 'gzip',
+          'Vary': 'Accept-Encoding',
+          'ETag': cached.etag,
+          'Cache-Control': 'public, max-age=0, must-revalidate',
+          'Content-Length': cached.gzip.length
+        });
+        res.end(cached.gzip);
+      } else {
+        res.writeHead(200, {
+          'Content-Type': cached.mime,
+          'ETag': cached.etag,
+          'Cache-Control': 'public, max-age=0, must-revalidate',
+          'Content-Length': cached.raw.length
+        });
+        res.end(cached.raw);
+      }
+      return;
+    }
   }
+  res.writeHead(404, { 'Content-Type': 'text/plain' });
+  res.end('404 Not Found');
 });
 
 // Locate Edge or Chrome for native desktop app window mode (Windows only)

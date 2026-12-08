@@ -215,10 +215,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Heartbeat to keep native host alive while desktop window is open
+  // Heartbeat to keep native desktop host alive (skipped in 24/7 Server Mode)
+  window._sunveilServerMode = false;
   setInterval(() => {
+    if (window._sunveilServerMode) return;
     fetch('/api/ping').catch(() => {});
-  }, 3000);
+  }, 8000);
 
   window.addEventListener('beforeunload', () => {
     try {
@@ -579,10 +581,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // Initial load of workspace data
+  // Initial load of workspace data (no redundant /api/boards fetch on every keystroke!)
   updateWorkspaceUI();
   window.store.subscribe(() => {
-    updateWorkspaceUI();
+    if (activeBoardLabel && window.store.data && window.store.data.title) {
+      activeBoardLabel.textContent = window.store.data.title;
+    }
   });
 
   // --------------------------------------------------------------------------
@@ -608,6 +612,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const res = await fetch('/api/auth/status', { cache: 'no-store' });
       if (!res.ok) return;
       const status = await res.json();
+
+      if (status.isServerMode) {
+        window._sunveilServerMode = true;
+      }
 
       if (status.isServerMode || status.authRequired) {
         if (serverAuthPill) {

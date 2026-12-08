@@ -504,6 +504,8 @@
 
       <!-- Infinite Canvas Stage -->
       <div id="mindmap-viewport" class="canvas-viewport">
+        <!-- Viewport-sized HiDPI Whiteboard Canvas (Zero 400MB texture lag, razor-sharp at any zoom) -->
+        <canvas id="whiteboard-canvas" class="drawing-layer"></canvas>
         <!-- Coordinate Transformation Container -->
         <div id="mindmap-world" class="canvas-world">
           <!-- Grid Background Pattern -->
@@ -512,8 +514,6 @@
           <svg id="mindmap-connections-svg" class="connections-layer"></svg>
           <!-- HTML Mindmap Nodes Container -->
           <div id="mindmap-nodes-container" class="nodes-layer nodes-container"></div>
-          <!-- HTML5 Whiteboard Canvas Overlay -->
-          <canvas id="whiteboard-canvas" class="drawing-layer"></canvas>
         </div>
       </div>
     </section>

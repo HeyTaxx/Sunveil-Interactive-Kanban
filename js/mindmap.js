@@ -122,8 +122,17 @@ class MindmapEngine {
   }
 
   updateTransform() {
-    this.world.style.transform = `translate(${this.panX}px, ${this.panY}px) scale(${this.scale})`;
-    this.zoomLevelText.textContent = `${Math.round(this.scale * 100)}%`;
+    if (this._transformRaf) return;
+    this._transformRaf = requestAnimationFrame(() => {
+      this._transformRaf = null;
+      this.world.style.transform = `translate3d(${this.panX}px, ${this.panY}px, 0) scale(${this.scale})`;
+      if (this.zoomLevelText) {
+        this.zoomLevelText.textContent = `${Math.round(this.scale * 100)}%`;
+      }
+      if (window.whiteboard && window.whiteboard.renderNow) {
+        window.whiteboard.renderNow();
+      }
+    });
   }
 
   screenToWorld(clientX, clientY) {
@@ -173,7 +182,12 @@ class MindmapEngine {
         this.draggedNode.x = pt.x - this.dragOffset.x;
         this.draggedNode.y = pt.y - this.dragOffset.y;
         this.updateNodeElementPosition(this.draggedNode);
-        this.renderConnections();
+        if (!this._connRaf) {
+          this._connRaf = requestAnimationFrame(() => {
+            this._connRaf = null;
+            this.renderConnections();
+          });
+        }
       }
     });
 
@@ -1061,11 +1075,11 @@ class MindmapEngine {
   }
 
   exportMindmapAsImage() {
-    // Renders drawing canvas + preview
-    const canvas = window.whiteboard.canvas;
     const link = document.createElement('a');
     link.download = `Mindmap_${this.titleInput.value || 'Karte'}.png`;
-    link.href = canvas.toDataURL('image/png');
+    link.href = (window.whiteboard && window.whiteboard.exportCroppedDataURL)
+      ? window.whiteboard.exportCroppedDataURL()
+      : window.whiteboard.canvas.toDataURL('image/png');
     link.click();
     this.showToast(window.i18n ? window.i18n.t('toast_export_downloaded') : 'Zeichnungs-Export heruntergeladen');
   }

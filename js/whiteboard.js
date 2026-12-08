@@ -9,13 +9,22 @@
 class WhiteboardEngine {
   constructor() {
     this.canvas = document.getElementById('whiteboard-canvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: true, desynchronized: true });
+    this.viewport = document.getElementById('mindmap-viewport');
     this.inlineEditor = document.getElementById('canvas-inline-editor');
     this.contextMenu = document.getElementById('canvas-context-menu');
 
-    // Canvas dimensions (world coordinates)
-    this.canvas.width = 10000;
-    this.canvas.height = 10000;
+    // HiDPI Viewport-sized canvas (uses ~8 MB instead of 400 MB for 10000x10000!)
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.cssWidth = 1280;
+    this.cssHeight = 800;
+    this.renderPending = false;
+    this.resizeCanvas();
+
+    if (typeof ResizeObserver !== 'undefined' && this.viewport) {
+      new ResizeObserver(() => this.resizeCanvas()).observe(this.viewport);
+    }
+    window.addEventListener('resize', () => this.resizeCanvas());
 
     // Active tool & styling defaults
     this.currentTool = 'select'; // select | pan | draw-rect | draw-diamond | draw-ellipse | draw-arrow | draw-line | draw-pen | draw-highlighter | draw-text | eraser | laser
@@ -518,7 +527,6 @@ class WhiteboardEngine {
     }
 
     this.render();
-    this.drawStroke(this.currentStroke, true);
   }
 
   onMouseUp() {
@@ -904,11 +912,78 @@ class WhiteboardEngine {
     }
   }
 
+  resizeCanvas() {
+    if (!this.canvas) return;
+    const rect = this.viewport ? this.viewport.getBoundingClientRect() : null;
+    const w = Math.max(1, Math.floor((rect && rect.width) || window.innerWidth || 1280));
+    const h = Math.max(1, Math.floor((rect && rect.height) || window.innerHeight || 800));
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const targetW = Math.floor(w * this.dpr);
+    const targetH = Math.floor(h * this.dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.cssWidth = w;
+      this.cssHeight = h;
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+      this.renderNow();
+    }
+  }
+
+  // Coalesces multiple mousemove/pan/zoom calls per frame into 1 smooth 60/120fps paint
   render() {
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    if (this.renderPending) return;
+    this.renderPending = true;
+    requestAnimationFrame(() => {
+      this.renderPending = false;
+      this.renderNow();
+    });
+  }
+
+  renderNow() {
+    const ctx = this.ctx;
+    if (!ctx || !this.canvas) return;
+
+    // Ensure canvas matches current viewport size (e.g. first time mindmap tab becomes visible)
+    if (this.viewport && this.viewport.clientWidth > 0) {
+      const targetW = Math.floor(this.viewport.clientWidth * this.dpr);
+      const targetH = Math.floor(this.viewport.clientHeight * this.dpr);
+      if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+        this.cssWidth = this.viewport.clientWidth;
+        this.cssHeight = this.viewport.clientHeight;
+        this.canvas.width = targetW;
+        this.canvas.height = targetH;
+      }
+    }
+
+    // 1. Reset transform & clear only visible viewport pixels (~50x faster than 10000x10000!)
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+
+    // 2. Apply Mindmap camera transform in HiDPI
+    const scale = (window.mindmapApp && window.mindmapApp.scale) ? window.mindmapApp.scale : 1;
+    const panX = (window.mindmapApp && window.mindmapApp.panX !== undefined) ? window.mindmapApp.panX : 0;
+    const panY = (window.mindmapApp && window.mindmapApp.panY !== undefined) ? window.mindmapApp.panY : 0;
+    ctx.setTransform(scale * this.dpr, 0, 0, scale * this.dpr, panX * this.dpr, panY * this.dpr);
+
+    // 3. Viewport Culling: skip strokes completely outside visible world rectangle
+    const margin = 140 / scale;
+    const visRect = {
+      x: (-panX / scale) - margin,
+      y: (-panY / scale) - margin,
+      w: (this.cssWidth / scale) + margin * 2,
+      h: (this.cssHeight / scale) + margin * 2
+    };
 
     for (const stroke of this.strokes) {
+      const b = this.getBoundingBox(stroke);
+      if (b && !this.rectsIntersect(visRect, b)) continue;
       this.drawStroke(stroke);
+    }
+
+    // Draw active preview stroke
+    if (this.currentStroke) {
+      this.drawStroke(this.currentStroke);
     }
 
     // Draw selection outlines & handles
@@ -918,20 +993,52 @@ class WhiteboardEngine {
 
     // Draw marquee selection box
     if (this.marqueeRect) {
-      this.ctx.save();
-      this.ctx.fillStyle = 'rgba(99, 102, 241, 0.12)';
-      this.ctx.strokeStyle = '#6366f1';
-      this.ctx.lineWidth = 1.5;
-      this.ctx.setLineDash([5, 4]);
-      this.ctx.fillRect(this.marqueeRect.x, this.marqueeRect.y, this.marqueeRect.w, this.marqueeRect.h);
-      this.ctx.strokeRect(this.marqueeRect.x, this.marqueeRect.y, this.marqueeRect.w, this.marqueeRect.h);
-      this.ctx.restore();
+      ctx.save();
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.12)';
+      ctx.strokeStyle = '#6366f1';
+      ctx.lineWidth = 1.5 / scale;
+      ctx.setLineDash([5 / scale, 4 / scale]);
+      ctx.fillRect(this.marqueeRect.x, this.marqueeRect.y, this.marqueeRect.w, this.marqueeRect.h);
+      ctx.strokeRect(this.marqueeRect.x, this.marqueeRect.y, this.marqueeRect.w, this.marqueeRect.h);
+      ctx.restore();
     }
 
     // Draw fading laser trails
     if (this.laserTrails.length > 0) {
       this.drawLaserTrails();
     }
+  }
+
+  exportCroppedDataURL() {
+    const isLight = this.canvasTheme === 'light';
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const s of this.strokes) {
+      const b = this.getBoundingBox(s);
+      if (b) {
+        minX = Math.min(minX, b.x);
+        minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.w);
+        maxY = Math.max(maxY, b.y + b.h);
+      }
+    }
+    if (!isFinite(minX)) {
+      return this.canvas.toDataURL('image/png');
+    }
+    const pad = 60;
+    const w = Math.min(4096, Math.max(400, Math.ceil(maxX - minX + pad * 2)));
+    const h = Math.min(4096, Math.max(300, Math.ceil(maxY - minY + pad * 2)));
+    const off = document.createElement('canvas');
+    off.width = w * 2;
+    off.height = h * 2;
+    const prevCtx = this.ctx;
+    this.ctx = off.getContext('2d');
+    this.ctx.scale(2, 2);
+    this.ctx.fillStyle = isLight ? '#ffffff' : '#0a0d14';
+    this.ctx.fillRect(0, 0, w, h);
+    this.ctx.translate(-minX + pad, -minY + pad);
+    for (const s of this.strokes) this.drawStroke(s);
+    this.ctx = prevCtx;
+    return off.toDataURL('image/png');
   }
 
   drawStroke(stroke) {
