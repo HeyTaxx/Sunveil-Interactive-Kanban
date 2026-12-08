@@ -211,10 +211,15 @@ class MindmapEngine {
       this.updateTransform();
     }, { passive: false });
 
-    // Double-click on empty canvas to add a new Bubble!
+    // Double-click on empty canvas to add a new Bubble (skip if hitting a whiteboard shape)
     this.viewport.addEventListener('dblclick', (e) => {
-      if (e.target.closest('.mind-node') || e.target.closest('.floating-toolbar')) return;
+      if (e.target.closest('.mind-node') || e.target.closest('.floating-toolbar') ||
+          e.target.closest('.canvas-properties-panel') || e.target.closest('.canvas-library-drawer') ||
+          e.target.closest('.canvas-bottom-left-bar') || e.target.closest('#canvas-inline-editor')) return;
       const pt = this.screenToWorld(e.clientX, e.clientY);
+      if (window.whiteboard && window.whiteboard.hitTestElement(pt.x, pt.y)) {
+        return; // Let WhiteboardEngine open inline text editor on the shape
+      }
       this.addBubbleAt(pt.x - 100, pt.y - 40);
     });
 
@@ -239,48 +244,194 @@ class MindmapEngine {
     const toolbar = document.getElementById('mindmap-toolbar');
 
     // Tool switcher
-    toolbar.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const tool = btn.dataset.tool;
-        this.setActiveTool(tool);
+    if (toolbar) {
+      toolbar.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tool = btn.dataset.tool;
+          this.setActiveTool(tool);
+        });
       });
-    });
+    }
 
-    // Color Swatches
-    toolbar.querySelectorAll('.color-dot').forEach(dot => {
-      dot.addEventListener('click', () => {
-        toolbar.querySelectorAll('.color-dot').forEach(d => d.classList.remove('active'));
-        dot.classList.add('active');
-        const color = dot.dataset.color;
-        window.whiteboard.setColor(color);
+    // Tool Lock toggle
+    const lockBtn = document.getElementById('btn-tool-lock');
+    if (lockBtn) {
+      lockBtn.addEventListener('click', () => {
+        const locked = !window.whiteboard.toolLocked;
+        window.whiteboard.setToolLocked(locked);
+        lockBtn.classList.toggle('active', locked);
+        this.showToast(locked ? '🔒 Werkzeug gesperrt (bleibt aktiv)' : '🔓 Werkzeug-Sperre aufgehoben');
       });
-    });
+    }
 
-    // Stroke Size buttons
-    toolbar.querySelectorAll('.size-dot').forEach(dot => {
-      dot.addEventListener('click', () => {
-        toolbar.querySelectorAll('.size-dot').forEach(d => d.classList.remove('active'));
-        dot.classList.add('active');
-        const size = dot.dataset.size;
-        window.whiteboard.setStrokeSize(size);
-      });
-    });
-
-    // Drawing Undo & Clear
-    document.getElementById('btn-draw-undo').addEventListener('click', () => {
-      window.whiteboard.undo();
-      this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Zeichnen rückgängig gemacht');
-    });
-
-    document.getElementById('btn-draw-clear').addEventListener('click', () => {
-      const clearConfirm = window.i18n ? window.i18n.t('tool_clear') : 'Möchtest du wirklich alle Zeichnungen dieser Karte leeren?';
-      if (confirm(clearConfirm)) {
-        window.whiteboard.clear();
-        this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Zeichnungen gelöscht');
+    // Canvas Light / Dark Theme Toggle
+    const themeBtn = document.getElementById('btn-toggle-canvas-theme');
+    const applyCanvasTheme = (theme) => {
+      const mindmapSection = document.getElementById('mindmap-view');
+      const icon = document.getElementById('canvas-theme-icon');
+      const label = document.getElementById('canvas-theme-label');
+      const isLight = theme === 'light';
+      if (mindmapSection) mindmapSection.classList.toggle('canvas-light-theme', isLight);
+      if (icon) icon.textContent = isLight ? '🌙' : '☀️';
+      if (label) label.textContent = isLight ? 'Dunkel' : 'Hell';
+      if (window.whiteboard) {
+        window.whiteboard.canvasTheme = theme;
+        localStorage.setItem('sunveil_canvas_theme', theme);
+        // Adapt default stroke color if still on default contrast color
+        if (isLight && window.whiteboard.strokeColor === '#e2e8f0') {
+          window.whiteboard.strokeColor = '#1e293b';
+        } else if (!isLight && window.whiteboard.strokeColor === '#1e293b') {
+          window.whiteboard.strokeColor = '#e2e8f0';
+        }
+        window.whiteboard.syncPropertiesPanel();
       }
-    });
+      this.renderLibraryDrawer();
+    };
+    applyCanvasTheme(localStorage.getItem('sunveil_canvas_theme') || 'dark');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = (window.whiteboard && window.whiteboard.canvasTheme === 'light') ? 'dark' : 'light';
+        applyCanvasTheme(next);
+      });
+    }
 
-    // Zoom Controls in Subbar
+    // Sketch (Hand-Drawn) vs Clean Toggle
+    const sketchBtn = document.getElementById('btn-toggle-sketch-mode');
+    const updateSketchBtnUI = () => {
+      const isSketch = window.whiteboard ? window.whiteboard.sketchMode : true;
+      if (sketchBtn) sketchBtn.classList.toggle('active', isSketch);
+      const lbl = document.getElementById('sketch-mode-label');
+      if (lbl) lbl.textContent = isSketch ? 'Sketch' : 'Clean';
+    };
+    updateSketchBtnUI();
+    if (sketchBtn) {
+      sketchBtn.addEventListener('click', () => {
+        const next = !(window.whiteboard && window.whiteboard.sketchMode);
+        window.whiteboard.setSketchMode(next);
+        updateSketchBtnUI();
+        this.showToast(next ? '✏️ Handgezeichneter Sketch-Stil aktiv' : '📐 Clean/Modern-Stil aktiv');
+      });
+    }
+
+    // Library Drawer ("Bibliothek")
+    const libBtn = document.getElementById('btn-toggle-library');
+    const libDrawer = document.getElementById('canvas-library-drawer');
+    const closeLibBtn = document.getElementById('btn-close-library');
+    if (libBtn && libDrawer) {
+      libBtn.addEventListener('click', () => {
+        libDrawer.classList.toggle('open');
+        if (libDrawer.classList.contains('open')) this.renderLibraryDrawer();
+      });
+    }
+    if (closeLibBtn && libDrawer) {
+      closeLibBtn.addEventListener('click', () => libDrawer.classList.remove('open'));
+    }
+
+    // Left Properties Panel Controls
+    const panel = document.getElementById('canvas-properties-panel');
+    if (panel) {
+      panel.querySelectorAll('#prop-stroke-swatches .swatch-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          panel.querySelectorAll('#prop-stroke-swatches .swatch-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          window.whiteboard.setColor(btn.dataset.stroke);
+        });
+      });
+      const customStroke = document.getElementById('prop-stroke-custom');
+      if (customStroke) {
+        customStroke.addEventListener('input', () => window.whiteboard.setColor(customStroke.value));
+      }
+
+      panel.querySelectorAll('#prop-bg-swatches .swatch-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          panel.querySelectorAll('#prop-bg-swatches .swatch-btn').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          window.whiteboard.setBgColor(btn.dataset.bg);
+        });
+      });
+      const customBg = document.getElementById('prop-bg-custom');
+      if (customBg) {
+        customBg.addEventListener('input', () => window.whiteboard.setBgColor(customBg.value + '33'));
+      }
+
+      panel.querySelectorAll('#prop-stroke-widths .prop-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          panel.querySelectorAll('#prop-stroke-widths .prop-chip').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          window.whiteboard.setStrokeSize(btn.dataset.size);
+        });
+      });
+
+      panel.querySelectorAll('#prop-stroke-styles .prop-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          panel.querySelectorAll('#prop-stroke-styles .prop-chip').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          window.whiteboard.setStrokeStyle(btn.dataset.dash);
+        });
+      });
+
+      panel.querySelectorAll('#prop-font-families .prop-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+          panel.querySelectorAll('#prop-font-families .prop-chip').forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          window.whiteboard.setFontFamily(btn.dataset.font);
+        });
+      });
+
+      const opSlider = document.getElementById('prop-opacity-slider');
+      const opVal = document.getElementById('prop-opacity-val');
+      if (opSlider) {
+        opSlider.addEventListener('input', () => {
+          if (opVal) opVal.textContent = `${opSlider.value}%`;
+          window.whiteboard.setOpacity(parseInt(opSlider.value, 10) / 100);
+        });
+      }
+
+      const bindBtn = (id, fn) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', fn);
+      };
+      bindBtn('btn-layer-back', () => window.whiteboard.changeLayer('back'));
+      bindBtn('btn-layer-backward', () => window.whiteboard.changeLayer('backward'));
+      bindBtn('btn-layer-forward', () => window.whiteboard.changeLayer('forward'));
+      bindBtn('btn-layer-front', () => window.whiteboard.changeLayer('front'));
+      bindBtn('btn-prop-duplicate', () => window.whiteboard.duplicateSelected());
+      bindBtn('btn-prop-to-card', () => window.whiteboard.convertSelectedToKanbanCard());
+      bindBtn('btn-prop-save-lib', () => window.whiteboard.saveSelectionToLibrary());
+      bindBtn('btn-prop-delete', () => window.whiteboard.deleteSelected());
+    }
+
+    // Drawing Undo, Redo & Clear
+    const undoBtn = document.getElementById('btn-draw-undo');
+    if (undoBtn) {
+      undoBtn.addEventListener('click', () => {
+        if (window.whiteboard.undo()) {
+          this.showToast('↩ Rückgängig gemacht');
+        }
+      });
+    }
+
+    const redoBtn = document.getElementById('btn-draw-redo');
+    if (redoBtn) {
+      redoBtn.addEventListener('click', () => {
+        if (window.whiteboard.redo()) {
+          this.showToast('↪ Wiederhergestellt');
+        }
+      });
+    }
+
+    const clearBtn = document.getElementById('btn-draw-clear');
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        const clearConfirm = window.i18n ? window.i18n.t('tool_clear') : 'Möchtest du wirklich alle Zeichnungen dieser Karte leeren?';
+        if (confirm(clearConfirm)) {
+          window.whiteboard.clear();
+          this.showToast('Zeichnungen gelöscht');
+        }
+      });
+    }
+
+    // Zoom Controls (Bottom-Left Pill)
     document.getElementById('btn-zoom-in').addEventListener('click', () => {
       this.scale = Math.min(this.scale * 1.2, 3.0);
       this.updateTransform();
@@ -308,6 +459,51 @@ class MindmapEngine {
     document.getElementById('btn-back-to-kanban').addEventListener('click', () => {
       window.tabsManager.switchToTab('kanban-main');
     });
+  }
+
+  renderLibraryDrawer() {
+    const container = document.getElementById('canvas-library-items');
+    if (!container || !window.whiteboard) return;
+    container.innerHTML = '';
+
+    const custom = window.whiteboard.getCustomLibrary();
+    const builtIn = window.whiteboard.getBuiltInTemplates();
+
+    const addSection = (title, items, isCustom) => {
+      if (items.length === 0) return;
+      const heading = document.createElement('div');
+      heading.className = 'library-section-title';
+      heading.textContent = title;
+      container.appendChild(heading);
+
+      const grid = document.createElement('div');
+      grid.className = 'library-grid';
+      items.forEach(tpl => {
+        const card = document.createElement('div');
+        card.className = 'library-item-card';
+        card.innerHTML = `
+          <span class="library-item-icon">${tpl.icon || '📦'}</span>
+          <span class="library-item-name">${this.escape(tpl.name)}</span>
+          ${isCustom ? `<button class="library-del-btn" title="Entfernen">&times;</button>` : ''}
+        `;
+        card.addEventListener('click', (e) => {
+          if (e.target.closest('.library-del-btn')) {
+            e.stopPropagation();
+            window.whiteboard.deleteCustomLibraryItem(tpl.id);
+            return;
+          }
+          window.whiteboard.insertTemplate(tpl);
+          this.showToast(`📚 "${tpl.name}" eingefügt`);
+        });
+        grid.appendChild(card);
+      });
+      container.appendChild(grid);
+    };
+
+    if (custom.length > 0) {
+      addSection('Eigene Vorlagen', custom, true);
+    }
+    addSection('Diagramm & UI Vorlagen', builtIn, false);
   }
 
   initModalEvents() {
@@ -364,23 +560,44 @@ class MindmapEngine {
   setActiveTool(tool) {
     this.activeTool = tool;
     const toolbar = document.getElementById('mindmap-toolbar');
-    toolbar.querySelectorAll('.tool-btn').forEach(btn => {
-      if (btn.dataset.tool === tool) {
-        btn.classList.add('active');
-      } else {
-        btn.classList.remove('active');
-      }
-    });
+    if (toolbar) {
+      toolbar.querySelectorAll('.tool-btn[data-tool]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tool === tool);
+      });
+    }
 
     // Update canvas viewport classes for cursor feedback
-    this.viewport.classList.remove('panning', 'drawing', 'erasing');
+    this.viewport.classList.remove('panning', 'drawing', 'erasing', 'laser-mode');
 
+    const drawTools = ['draw-rect', 'draw-diamond', 'draw-ellipse', 'draw-arrow', 'draw-line', 'draw-pen', 'draw-highlighter', 'draw-text'];
     if (tool === 'pan') {
       this.viewport.classList.add('panning');
-    } else if (['draw-pen', 'draw-arrow', 'draw-highlighter'].includes(tool)) {
+    } else if (drawTools.includes(tool)) {
       this.viewport.classList.add('drawing');
     } else if (tool === 'eraser') {
       this.viewport.classList.add('erasing');
+    } else if (tool === 'laser') {
+      this.viewport.classList.add('drawing', 'laser-mode');
+    }
+
+    // Update subtle contextual hint under toolbar
+    const hintEl = document.getElementById('canvas-tool-hint');
+    if (hintEl) {
+      const hints = {
+        'select': 'Klicke & ziehe zum Auswählen · Doppelklick auf Form = Text bearbeiten · Rechtsklick = Optionen',
+        'pan': 'Klicke und ziehe, um die Arbeitsfläche zu verschieben (Mausrad = Zoom)',
+        'draw-rect': 'Klicke und ziehe für ein Rechteck · Doppelklick danach zum Beschriften',
+        'draw-diamond': 'Klicke und ziehe für eine Raute (Flowchart-Entscheidung)',
+        'draw-ellipse': 'Klicke und ziehe für einen Kreis / eine Ellipse',
+        'draw-arrow': 'Klicke und ziehe für einen Pfeil · Blauen Mittelpunkt ziehen zum Biegen',
+        'draw-line': 'Klicke und ziehe für eine gerade oder gebogene Linie',
+        'draw-pen': 'Klicke und ziehe. Lass los, wenn du fertig bist',
+        'draw-highlighter': 'Markiere Bereiche mit dem halbtransparenten Textmarker',
+        'draw-text': 'Klicke an eine beliebige Stelle, um direkt zu schreiben',
+        'eraser': 'Fahre über Zeichnungen oder Formen, um sie zu radieren',
+        'laser': '🔴 Laserpointer aktiv — Spur verblasst automatisch & ist für alle im Live Share sichtbar'
+      };
+      hintEl.textContent = hints[tool] || hints['select'];
     }
 
     // Pass tool to Whiteboard engine

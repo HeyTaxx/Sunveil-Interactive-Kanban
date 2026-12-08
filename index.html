@@ -184,7 +184,7 @@
 
     <!-- 2. MINDMAP & WHITEBOARD VIEW (Active when a card tab is chosen) -->
     <section id="mindmap-view" class="viewport-panel">
-      <!-- Top Floating Mindmap Subbar -->
+      <!-- Compact Top Subbar (Breadcrumb + Title) -->
       <div class="mindmap-subbar">
         <div class="mindmap-breadcrumb">
           <button class="btn-subtle" id="btn-back-to-kanban" data-i18n-title="btn_back_kanban_title" title="Back to Kanban Board">
@@ -199,150 +199,308 @@
           <input type="text" class="mindmap-title-input" id="mindmap-active-title" value="Card Title">
         </div>
 
-        <!-- Zoom & View Tools -->
+        <!-- Top-Right Canvas Actions (Theme, Library, Export) -->
         <div class="mindmap-view-actions">
-          <span class="hint-text" data-i18n="mindmap_canvas_hint">💡 Double-click canvas = New note/bubble | Right-click/wheel = Pan/Zoom</span>
-          <div class="zoom-controls">
-            <button class="icon-btn-sm" id="btn-zoom-out" data-i18n-title="btn_zoom_out_title" title="Zoom out">-</button>
-            <span class="zoom-level" id="zoom-level-text">100%</span>
-            <button class="icon-btn-sm" id="btn-zoom-in" data-i18n-title="btn_zoom_in_title" title="Zoom in">+</button>
-            <button class="icon-btn-sm" id="btn-zoom-reset" data-i18n-title="btn_zoom_reset_title" title="Reset zoom">1:1</button>
-          </div>
-          <button class="btn btn-secondary-sm" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export mindmap as PNG">
-            <span data-i18n="btn_export_mindmap">📷 Image</span>
+          <button class="canvas-pill-btn" id="btn-toggle-canvas-theme" title="Whiteboard Light / Dark Modus umschalten">
+            <span id="canvas-theme-icon">☀️</span>
+            <span id="canvas-theme-label" data-i18n="canvas_theme_light">Hell</span>
+          </button>
+          <button class="canvas-pill-btn" id="btn-toggle-sketch-mode" title="Zeichenstil: Handgezeichnet (Sketch) vs. Clean">
+            <span>✏️</span>
+            <span id="sketch-mode-label" data-i18n="canvas_style_sketch">Sketch</span>
+          </button>
+          <button class="canvas-pill-btn primary-pill" id="btn-toggle-library" title="Element-Bibliothek & Vorlagen öffnen">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+            </svg>
+            <span data-i18n="canvas_library">Bibliothek</span>
+          </button>
+          <button class="canvas-pill-btn" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export mindmap as PNG">
+            <span data-i18n="btn_export_mindmap">📷 PNG</span>
           </button>
         </div>
       </div>
 
-      <!-- Floating Canvas Toolbar (Dock) -->
-      <aside class="floating-toolbar" id="mindmap-toolbar">
-        <div class="tool-group">
-          <!-- Selection & Move Tool -->
-          <button class="tool-btn active" data-tool="select" id="tool-select" data-i18n-title="tool_select" title="Select & Move (V)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M3 3l7 18 3-7 7-3L3 3z"/>
-            </svg>
-          </button>
-          <!-- Pan Canvas Tool -->
-          <button class="tool-btn" data-tool="pan" id="tool-pan" data-i18n-title="tool_pan" title="Pan canvas (Space / Hand)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 11V6a2 2 0 0 0-4 0v4"/>
-              <path d="M14 10V4a2 2 0 0 0-4 0v7"/>
-              <path d="M10 10.5V6a2 2 0 0 0-4 0v8"/>
-              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
-            </svg>
-          </button>
-        </div>
+      <!-- Excalidraw-Style Floating Top-Center Pill Toolbar -->
+      <aside class="floating-toolbar excalidraw-toolbar" id="mindmap-toolbar">
+        <!-- Lock Tool -->
+        <button class="tool-btn" id="btn-tool-lock" title="Werkzeug gesperrt halten (nach Zeichnen aktiv lassen)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+          </svg>
+        </button>
 
         <div class="tool-divider"></div>
 
-        <!-- Mindmap Bubble & Element Creation Tools -->
-        <div class="tool-group">
-          <button class="tool-btn" data-tool="add-bubble" id="tool-bubble" data-i18n-title="tool_bubble" title="Add bubble / node (B)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="9"/>
-              <line x1="12" y1="8" x2="12" y2="16"/>
-              <line x1="8" y1="12" x2="16" y2="12"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="add-text" id="tool-text" data-i18n-title="tool_text" title="Free text block">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polyline points="4 7 4 4 20 4 20 7"/>
-              <line x1="9" y1="20" x2="15" y2="20"/>
-              <line x1="12" y1="4" x2="12" y2="20"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="add-link" id="tool-link" data-i18n-title="tool_link" title="Web link card">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="add-image" id="tool-image" data-i18n-title="tool_image" title="Insert image (File or URL)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <polyline points="21 15 16 10 5 21"/>
-            </svg>
-          </button>
-        </div>
+        <!-- Navigation & Selection -->
+        <button class="tool-btn" data-tool="pan" id="tool-pan" data-i18n-title="tool_pan" title="Hand / Verschieben (H / Leertaste)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 11V6a2 2 0 0 0-4 0v4"/>
+            <path d="M14 10V4a2 2 0 0 0-4 0v7"/>
+            <path d="M10 10.5V6a2 2 0 0 0-4 0v8"/>
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>
+          </svg>
+        </button>
+        <button class="tool-btn active" data-tool="select" id="tool-select" data-i18n-title="tool_select" title="Auswählen & Bewegen (1 / V)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 3l7 18 3-7 7-3L3 3z"/>
+          </svg>
+          <span class="tool-shortcut">1</span>
+        </button>
 
         <div class="tool-divider"></div>
 
-        <!-- Freehand Drawing / Sketching Tools -->
-        <div class="tool-group">
-          <button class="tool-btn" data-tool="draw-pen" id="tool-pen" data-i18n-title="tool_pen" title="Freehand pen (Draw & Write)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 19l7-7 3 3-7 7-3-3z"/>
-              <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
-              <path d="M2 2l7.586 7.586"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="draw-arrow" id="tool-arrow" data-i18n-title="tool_arrow" title="Draw arrow connection">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="19" x2="19" y2="5"/>
-              <polyline points="9 5 19 5 19 15"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="draw-highlighter" id="tool-highlighter" data-i18n-title="tool_highlighter" title="Highlighter marker">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="m9 11-6 6v3h3l6-6"/>
-              <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
-            </svg>
-          </button>
-          <button class="tool-btn" data-tool="eraser" id="tool-eraser" data-i18n-title="tool_eraser" title="Eraser (Erase drawings)">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
-              <path d="M22 21H7"/>
-              <path d="m5 11 9 9"/>
-            </svg>
-          </button>
-        </div>
+        <!-- Geometric Shapes (Excalidraw Core) -->
+        <button class="tool-btn" data-tool="draw-rect" id="tool-rect" title="Rechteck zeichnen (2)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="4" width="18" height="16" rx="3"/>
+          </svg>
+          <span class="tool-shortcut">2</span>
+        </button>
+        <button class="tool-btn" data-tool="draw-diamond" id="tool-diamond" title="Raute / Entscheidung zeichnen (3)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 22 12 12 22 2 12 12 2"/>
+          </svg>
+          <span class="tool-shortcut">3</span>
+        </button>
+        <button class="tool-btn" data-tool="draw-ellipse" id="tool-ellipse" title="Kreis / Ellipse zeichnen (4)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+          </svg>
+          <span class="tool-shortcut">4</span>
+        </button>
+        <button class="tool-btn" data-tool="draw-arrow" id="tool-arrow" data-i18n-title="tool_arrow" title="Pfeil zeichnen (5 / A)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="19" x2="19" y2="5"/>
+            <polyline points="9 5 19 5 19 15"/>
+          </svg>
+          <span class="tool-shortcut">5</span>
+        </button>
+        <button class="tool-btn" data-tool="draw-line" id="tool-line" title="Linie zeichnen (6)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="19" x2="19" y2="5"/>
+          </svg>
+          <span class="tool-shortcut">6</span>
+        </button>
 
         <div class="tool-divider"></div>
 
-        <!-- Color & Stroke Selector -->
-        <div class="tool-group styling-picker">
-          <div class="color-swatches" id="color-palette">
-            <button class="color-dot active" data-color="#6366f1" style="background:#6366f1;" data-i18n-title="color_indigo" title="Indigo"></button>
-            <button class="color-dot" data-color="#38bdf8" style="background:#38bdf8;" data-i18n-title="color_sky" title="Sky Blue"></button>
-            <button class="color-dot" data-color="#10b981" style="background:#10b981;" data-i18n-title="color_emerald" title="Emerald"></button>
-            <button class="color-dot" data-color="#f59e0b" style="background:#f59e0b;" data-i18n-title="color_amber" title="Amber"></button>
-            <button class="color-dot" data-color="#ef4444" style="background:#ef4444;" data-i18n-title="color_red" title="Red"></button>
-            <button class="color-dot" data-color="#f43f5e" style="background:#f43f5e;" data-i18n-title="color_rose" title="Rose"></button>
-            <button class="color-dot" data-color="#ffffff" style="background:#ffffff;" data-i18n-title="color_white" title="White"></button>
+        <!-- Freehand, Text, Media, Eraser, Laser -->
+        <button class="tool-btn" data-tool="draw-pen" id="tool-pen" data-i18n-title="tool_pen" title="Freihand-Stift (7 / P)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+            <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+            <path d="M2 2l7.586 7.586"/>
+          </svg>
+          <span class="tool-shortcut">7</span>
+        </button>
+        <button class="tool-btn" data-tool="draw-highlighter" id="tool-highlighter" data-i18n-title="tool_highlighter" title="Textmarker">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="m9 11-6 6v3h3l6-6"/>
+            <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>
+          </svg>
+        </button>
+        <button class="tool-btn" data-tool="draw-text" id="tool-text" data-i18n-title="tool_text" title="Text einfügen (8 / T)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="4 7 4 4 20 4 20 7"/>
+            <line x1="9" y1="20" x2="15" y2="20"/>
+            <line x1="12" y1="4" x2="12" y2="20"/>
+          </svg>
+          <span class="tool-shortcut">8</span>
+        </button>
+        <button class="tool-btn" data-tool="add-image" id="tool-image" data-i18n-title="tool_image" title="Bild einfügen (9)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
+            <circle cx="8.5" cy="8.5" r="1.5"/>
+            <polyline points="21 15 16 10 5 21"/>
+          </svg>
+          <span class="tool-shortcut">9</span>
+        </button>
+        <button class="tool-btn" data-tool="eraser" id="tool-eraser" data-i18n-title="tool_eraser" title="Radiergummi (0 / E)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+            <path d="M22 21H7"/>
+            <path d="m5 11 9 9"/>
+          </svg>
+          <span class="tool-shortcut">0</span>
+        </button>
+
+        <div class="tool-divider"></div>
+
+        <!-- Mindmap Nodes & Laserpointer -->
+        <button class="tool-btn" data-tool="add-bubble" id="tool-bubble" data-i18n-title="tool_bubble" title="Mindmap-Blase hinzufügen (B)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="9"/>
+            <line x1="12" y1="8" x2="12" y2="16"/>
+            <line x1="8" y1="12" x2="16" y2="12"/>
+          </svg>
+        </button>
+        <button class="tool-btn" data-tool="add-link" id="tool-link" data-i18n-title="tool_link" title="Web-Link Karte">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+        </button>
+        <button class="tool-btn" data-tool="laser" id="tool-laser" title="Laserpointer für Präsentationen & Live Share (L)">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2">
+            <circle cx="12" cy="12" r="3" fill="#f43f5e"/>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"/>
+          </svg>
+        </button>
+      </aside>
+
+      <!-- Subtle Contextual Tool Hint below Toolbar -->
+      <div class="canvas-tool-hint" id="canvas-tool-hint">
+        Klicke & ziehe zum Auswählen · Doppelklick = Neue Blase oder Text bearbeiten
+      </div>
+
+      <!-- Contextual Left Properties Panel (Excalidraw Inspector) -->
+      <aside class="canvas-properties-panel" id="canvas-properties-panel">
+        <!-- Stroke Color -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_stroke">Strich</label>
+          <div class="prop-swatches" id="prop-stroke-swatches">
+            <button class="swatch-btn active" data-stroke="#e2e8f0" style="background:#e2e8f0;" title="Hellgrau / Weiß"></button>
+            <button class="swatch-btn" data-stroke="#1e293b" style="background:#1e293b;" title="Schwarz / Dunkel"></button>
+            <button class="swatch-btn" data-stroke="#ef4444" style="background:#ef4444;" title="Rot"></button>
+            <button class="swatch-btn" data-stroke="#10b981" style="background:#10b981;" title="Grün"></button>
+            <button class="swatch-btn" data-stroke="#38bdf8" style="background:#38bdf8;" title="Blau"></button>
+            <button class="swatch-btn" data-stroke="#f59e0b" style="background:#f59e0b;" title="Orange"></button>
+            <button class="swatch-btn" data-stroke="#6366f1" style="background:#6366f1;" title="Indigo"></button>
+            <input type="color" id="prop-stroke-custom" class="swatch-custom" value="#6366f1" title="Eigene Strichfarbe">
           </div>
-          <div class="stroke-sizes">
-            <button class="size-dot" data-size="2" data-i18n-title="stroke_fine" title="Fine">
-              <span style="width:3px;height:3px;"></span>
-            </button>
-            <button class="size-dot active" data-size="4" data-i18n-title="stroke_normal" title="Normal">
-              <span style="width:6px;height:6px;"></span>
-            </button>
-            <button class="size-dot" data-size="8" data-i18n-title="stroke_thick" title="Thick">
-              <span style="width:10px;height:10px;"></span>
-            </button>
+        </div>
+
+        <!-- Background Fill Color -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_bg">Hintergrund</label>
+          <div class="prop-swatches" id="prop-bg-swatches">
+            <button class="swatch-btn swatch-transparent active" data-bg="transparent" title="Transparent"></button>
+            <button class="swatch-btn" data-bg="rgba(239,68,68,0.18)" style="background:#fca5a5;" title="Rot Pastell"></button>
+            <button class="swatch-btn" data-bg="rgba(16,185,129,0.18)" style="background:#6ee7b7;" title="Grün Pastell"></button>
+            <button class="swatch-btn" data-bg="rgba(56,189,248,0.18)" style="background:#7dd3fc;" title="Blau Pastell"></button>
+            <button class="swatch-btn" data-bg="rgba(245,158,11,0.18)" style="background:#fcd34d;" title="Gelb Pastell"></button>
+            <button class="swatch-btn" data-bg="rgba(99,102,241,0.18)" style="background:#a5b4fc;" title="Indigo Pastell"></button>
+            <input type="color" id="prop-bg-custom" class="swatch-custom" value="#38bdf8" title="Eigene Hintergrundfarbe">
           </div>
         </div>
 
-        <div class="tool-divider"></div>
+        <!-- Stroke Width -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_width">Strichstärke</label>
+          <div class="prop-btn-row" id="prop-stroke-widths">
+            <button class="prop-chip" data-size="2" title="Dünn"><span class="line-preview" style="height:1.5px;"></span></button>
+            <button class="prop-chip active" data-size="4" title="Mittel"><span class="line-preview" style="height:3px;"></span></button>
+            <button class="prop-chip" data-size="7" title="Dick"><span class="line-preview" style="height:5px;"></span></button>
+          </div>
+        </div>
 
-        <!-- Undo / Redo & Clear -->
-        <div class="tool-group">
-          <button class="tool-btn" id="btn-draw-undo" data-i18n-title="tool_undo" title="Undo drawing (Ctrl+Z)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <!-- Stroke Style (Solid / Dashed / Dotted) -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_dash">Linienstil</label>
+          <div class="prop-btn-row" id="prop-stroke-styles">
+            <button class="prop-chip active" data-dash="solid" title="Durchgezogen">—</button>
+            <button class="prop-chip" data-dash="dashed" title="Gestrichelt">- -</button>
+            <button class="prop-chip" data-dash="dotted" title="Gepunktet">···</button>
+          </div>
+        </div>
+
+        <!-- Font Family -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_font">Schriftart</label>
+          <div class="prop-btn-row" id="prop-font-families">
+            <button class="prop-chip active" data-font="hand" style="font-family:'Caveat',cursive; font-size:15px;" title="Handschrift">Aa</button>
+            <button class="prop-chip" data-font="sans" style="font-family:'Outfit',sans-serif;" title="Modern (Sans)">Aa</button>
+            <button class="prop-chip" data-font="mono" style="font-family:monospace;" title="Code (Mono)">Aa</button>
+          </div>
+        </div>
+
+        <!-- Opacity Slider -->
+        <div class="prop-section">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <label class="prop-label" data-i18n="prop_opacity">Deckkraft</label>
+            <span id="prop-opacity-val" style="font-size:11px; color:var(--text-dim);">100%</span>
+          </div>
+          <input type="range" id="prop-opacity-slider" min="10" max="100" value="100" class="prop-slider">
+        </div>
+
+        <!-- Layers (Ebenen) -->
+        <div class="prop-section">
+          <label class="prop-label" data-i18n="prop_layers">Ebenen</label>
+          <div class="prop-btn-row">
+            <button class="prop-chip" id="btn-layer-back" title="Ganz nach hinten">⤓</button>
+            <button class="prop-chip" id="btn-layer-backward" title="Eine Ebene zurück">↓</button>
+            <button class="prop-chip" id="btn-layer-forward" title="Eine Ebene vor">↑</button>
+            <button class="prop-chip" id="btn-layer-front" title="Ganz nach vorne">⤒</button>
+          </div>
+        </div>
+
+        <!-- Quick Actions for Selection -->
+        <div class="prop-section prop-actions-row">
+          <button class="prop-chip" id="btn-prop-duplicate" title="Auswahl duplizieren (Strg+D)">❐</button>
+          <button class="prop-chip" id="btn-prop-to-card" title="Auswahl als neue Kanban-Karte anlegen">📌</button>
+          <button class="prop-chip" id="btn-prop-save-lib" title="Auswahl in Bibliothek speichern">⭐</button>
+          <button class="prop-chip danger" id="btn-prop-delete" title="Auswahl löschen (Entf)">🗑️</button>
+        </div>
+      </aside>
+
+      <!-- Right Slide-Out Library Drawer ("Bibliothek") -->
+      <aside class="canvas-library-drawer" id="canvas-library-drawer">
+        <div class="library-header">
+          <h4 data-i18n="canvas_library">📚 Bibliothek & Vorlagen</h4>
+          <button class="btn-close-sm" id="btn-close-library">&times;</button>
+        </div>
+        <div class="library-body" id="canvas-library-items">
+          <!-- Built-in & Custom templates rendered by JS -->
+        </div>
+      </aside>
+
+      <!-- Floating Bottom-Left Zoom & Undo/Redo Pills (Excalidraw Style) -->
+      <div class="canvas-bottom-left-bar">
+        <div class="floating-pill-group">
+          <button class="pill-icon-btn" id="btn-zoom-out" data-i18n-title="btn_zoom_out_title" title="Zoom out">−</button>
+          <button class="pill-zoom-val" id="btn-zoom-reset" data-i18n-title="btn_zoom_reset_title" title="Reset zoom"><span id="zoom-level-text">100%</span></button>
+          <button class="pill-icon-btn" id="btn-zoom-in" data-i18n-title="btn_zoom_in_title" title="Zoom in">+</button>
+        </div>
+        <div class="floating-pill-group">
+          <button class="pill-icon-btn" id="btn-draw-undo" data-i18n-title="tool_undo" title="Rückgängig (Strg+Z)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M3 7v6h6"/>
               <path d="M21 17a9 9 0 00-9-9 9 9 0 00-6 2.3L3 13"/>
             </svg>
           </button>
-          <button class="tool-btn" id="btn-draw-clear" data-i18n-title="tool_clear" title="Clear all drawings on this card">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button class="pill-icon-btn" id="btn-draw-redo" title="Wiederherstellen (Strg+Y)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 7v6h-6"/>
+              <path d="M3 17a9 9 0 019-9 9 9 0 016 2.3L21 13"/>
+            </svg>
+          </button>
+          <button class="pill-icon-btn danger" id="btn-draw-clear" data-i18n-title="tool_clear" title="Alle Zeichnungen leeren">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"/>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
             </svg>
           </button>
         </div>
-      </aside>
+      </div>
+
+      <!-- Canvas Context Menu (Right-click on shapes) -->
+      <div class="canvas-context-menu" id="canvas-context-menu" style="display:none;">
+        <button class="ctx-item" data-action="edit-text">✏️ Text bearbeiten</button>
+        <button class="ctx-item" data-action="to-kanban-card">📌 Als Kanban-Karte anlegen</button>
+        <button class="ctx-item" data-action="duplicate">❐ Duplizieren</button>
+        <button class="ctx-item" data-action="save-library">⭐ In Bibliothek speichern</button>
+        <div class="ctx-divider"></div>
+        <button class="ctx-item" data-action="layer-front">⤒ Ganz nach vorne</button>
+        <button class="ctx-item" data-action="layer-back">⤓ Ganz nach hinten</button>
+        <div class="ctx-divider"></div>
+        <button class="ctx-item danger" data-action="delete">🗑️ Löschen</button>
+      </div>
+
+      <!-- Inline Text Editor Overlay for Shapes & Text Elements -->
+      <textarea id="canvas-inline-editor" class="canvas-inline-editor" style="display:none;" spellcheck="false"></textarea>
 
       <!-- Infinite Canvas Stage -->
       <div id="mindmap-viewport" class="canvas-viewport">

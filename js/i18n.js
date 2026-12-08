@@ -237,7 +237,19 @@ const translations = {
     server_btn_logout: "Abmelden",
     server_rate_limited: "Zu viele Fehlversuche. Bitte warte {minutes} Minuten.",
     server_wrong_password: "Ungültiges Passwort.",
-    server_password_mismatch: "Die Passwörter stimmen nicht überein."
+    server_password_mismatch: "Die Passwörter stimmen nicht überein.",
+
+    // Excalidraw Whiteboard & Properties
+    canvas_theme_light: "Hell",
+    canvas_style_sketch: "Sketch",
+    canvas_library: "Bibliothek",
+    prop_stroke: "Strich",
+    prop_bg: "Hintergrund",
+    prop_width: "Strichstärke",
+    prop_dash: "Linienstil",
+    prop_font: "Schriftart",
+    prop_opacity: "Deckkraft",
+    prop_layers: "Ebenen"
   },
 
   en: {
@@ -469,7 +481,19 @@ const translations = {
     server_btn_logout: "Logout",
     server_rate_limited: "Too many failed attempts. Please wait {minutes} minutes.",
     server_wrong_password: "Invalid password.",
-    server_password_mismatch: "Passwords do not match."
+    server_password_mismatch: "Passwords do not match.",
+
+    // Excalidraw Whiteboard & Properties
+    canvas_theme_light: "Light",
+    canvas_style_sketch: "Sketch",
+    canvas_library: "Library",
+    prop_stroke: "Stroke",
+    prop_bg: "Background",
+    prop_width: "Stroke width",
+    prop_dash: "Stroke style",
+    prop_font: "Font family",
+    prop_opacity: "Opacity",
+    prop_layers: "Layers"
   },
 
   es: {
@@ -701,7 +725,19 @@ const translations = {
     server_btn_logout: "Cerrar sesión",
     server_rate_limited: "Demasiados intentos fallidos. Espera {minutes} minutos.",
     server_wrong_password: "Contraseña incorrecta.",
-    server_password_mismatch: "Las contraseñas no coinciden."
+    server_password_mismatch: "Las contraseñas no coinciden.",
+
+    // Excalidraw Whiteboard & Properties
+    canvas_theme_light: "Claro",
+    canvas_style_sketch: "Boceto",
+    canvas_library: "Biblioteca",
+    prop_stroke: "Trazo",
+    prop_bg: "Fondo",
+    prop_width: "Grosor",
+    prop_dash: "Estilo",
+    prop_font: "Fuente",
+    prop_opacity: "Opacidad",
+    prop_layers: "Capas"
   },
 
   fr: {
@@ -933,7 +969,19 @@ const translations = {
     server_btn_logout: "Se déconnecter",
     server_rate_limited: "Trop de tentatives infructueuses. Veuillez attendre {minutes} minutes.",
     server_wrong_password: "Mot de passe incorrect.",
-    server_password_mismatch: "Les mots de passe ne correspondent pas."
+    server_password_mismatch: "Les mots de passe ne correspondent pas.",
+
+    // Excalidraw Whiteboard & Properties
+    canvas_theme_light: "Clair",
+    canvas_style_sketch: "Croquis",
+    canvas_library: "Bibliothèque",
+    prop_stroke: "Trait",
+    prop_bg: "Arrière-plan",
+    prop_width: "Épaisseur",
+    prop_dash: "Style",
+    prop_font: "Police",
+    prop_opacity: "Opacité",
+    prop_layers: "Calques"
   }
 };
 

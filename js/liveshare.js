@@ -339,8 +339,16 @@ class LiveShareEngine {
     if (msg.type === 'whiteboard_stroke') {
       const { cardId, stroke } = msg.data || {};
       if (window.tabsManager && window.tabsManager.activeTabId === cardId && window.whiteboard) {
-        window.whiteboard.strokes.push(stroke);
+        window.whiteboard.strokes.push(window.whiteboard.normalizeStroke ? window.whiteboard.normalizeStroke(stroke) : stroke);
         window.whiteboard.render();
+      }
+      return;
+    }
+
+    if (msg.type === 'laser_point') {
+      const { cardId, point, color } = msg.data || {};
+      if (window.tabsManager && window.tabsManager.activeTabId === cardId && window.whiteboard && point) {
+        window.whiteboard.addRemoteLaserPoint(point, color || '#38bdf8');
       }
       return;
     }
@@ -380,6 +388,25 @@ class LiveShareEngine {
         boardId: this.activeBoardId,
         type: 'whiteboard_stroke',
         data: { cardId, stroke }
+      })
+    }).catch(() => {});
+  }
+
+  // Broadcasts temporary laser pointer coordinates in real-time
+  broadcastLaser(cardId, point) {
+    if (!this.connected) return;
+    fetch('/api/live/broadcast', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': this.clientId,
+        'x-board-id': this.activeBoardId
+      },
+      body: JSON.stringify({
+        senderId: this.clientId,
+        boardId: this.activeBoardId,
+        type: 'laser_point',
+        data: { cardId, point, color: this.userColor }
       })
     }).catch(() => {});
   }

@@ -2738,6 +2738,597 @@ body {
   transform: scale(1.1);
 }
 
+/* ==========================================================================
+   15. Excalidraw-Inspired Mindmap & Whiteboard Redesign + Light Paper Mode
+   ========================================================================== */
+
+/* Allow whiteboard canvas interaction in empty space between nodes */
+.nodes-layer,
+.nodes-container {
+  pointer-events: none;
+}
+.mind-node {
+  pointer-events: auto;
+}
+
+/* Top-Right Action Pills in Mindmap Subbar */
+.canvas-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.canvas-pill-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(99, 102, 241, 0.45);
+  transform: translateY(-1px);
+}
+.canvas-pill-btn.active {
+  background: rgba(99, 102, 241, 0.22);
+  border-color: var(--accent-primary);
+  color: #c7d2fe;
+}
+.canvas-pill-btn.primary-pill {
+  background: rgba(99, 102, 241, 0.16);
+  border-color: rgba(99, 102, 241, 0.4);
+  color: #c7d2fe;
+}
+.canvas-pill-btn.primary-pill:hover {
+  background: rgba(99, 102, 241, 0.28);
+  color: #ffffff;
+}
+
+/* Top-Center Floating Excalidraw Pill Toolbar */
+.floating-toolbar.excalidraw-toolbar {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  align-items: center;
+  padding: 5px 8px;
+  gap: 3px;
+  border-radius: 13px;
+  background: rgba(18, 24, 38, 0.92);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  z-index: 70;
+  max-width: calc(100vw - 40px);
+  overflow-x: auto;
+}
+
+.excalidraw-toolbar .tool-divider {
+  width: 1px;
+  height: 22px;
+  margin: 0 4px;
+  background: rgba(255, 255, 255, 0.12);
+  flex-shrink: 0;
+}
+
+.excalidraw-toolbar .tool-btn {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.tool-shortcut {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.55;
+  pointer-events: none;
+  line-height: 1;
+}
+.excalidraw-toolbar .tool-btn.active .tool-shortcut {
+  opacity: 0.9;
+}
+
+/* Contextual Hint Pill below Toolbar */
+.canvas-tool-hint {
+  position: absolute;
+  top: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  background: rgba(15, 20, 32, 0.72);
+  backdrop-filter: blur(8px);
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+  z-index: 60;
+  white-space: nowrap;
+  max-width: 90vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Contextual Left Properties Panel (Excalidraw Inspector) */
+.canvas-properties-panel {
+  position: absolute;
+  top: 126px;
+  left: 16px;
+  width: 214px;
+  background: rgba(18, 24, 38, 0.94);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 13px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.48);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  z-index: 65;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-10px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  max-height: calc(100% - 200px);
+  overflow-y: auto;
+}
+.canvas-properties-panel.visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0);
+}
+
+.prop-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.prop-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.2px;
+}
+
+.prop-swatches {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.swatch-btn {
+  width: 21px;
+  height: 21px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s;
+  padding: 0;
+}
+.swatch-btn:hover {
+  transform: scale(1.12);
+}
+.swatch-btn.active {
+  box-shadow: 0 0 0 2px var(--bg-secondary), 0 0 0 3.5px var(--accent-primary);
+}
+.swatch-btn.swatch-transparent {
+  background:
+    linear-gradient(45deg, #475569 25%, transparent 25%, transparent 75%, #475569 75%, #475569),
+    linear-gradient(45deg, #475569 25%, transparent 25%, transparent 75%, #475569 75%, #475569);
+  background-size: 8px 8px;
+  background-position: 0 0, 4px 4px;
+  background-color: #1e293b;
+}
+
+.swatch-custom {
+  width: 21px;
+  height: 21px;
+  border: none;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.prop-btn-row {
+  display: flex;
+  gap: 5px;
+}
+
+.prop-chip {
+  flex: 1;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s;
+}
+.prop-chip:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(99, 102, 241, 0.45);
+}
+.prop-chip.active {
+  background: rgba(99, 102, 241, 0.25);
+  border-color: var(--accent-primary);
+  color: #ffffff;
+}
+.prop-chip.danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+.prop-chip .line-preview {
+  display: block;
+  width: 16px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+.prop-slider {
+  width: 100%;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.prop-actions-row {
+  flex-direction: row;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Right Slide-Out Library Drawer ("Bibliothek") */
+.canvas-library-drawer {
+  position: absolute;
+  top: 52px;
+  right: 0;
+  bottom: 0;
+  width: 276px;
+  background: rgba(16, 22, 35, 0.96);
+  backdrop-filter: blur(18px);
+  border-left: 1px solid var(--border-color);
+  box-shadow: -10px 0 30px rgba(0, 0, 0, 0.45);
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.canvas-library-drawer.open {
+  transform: translateX(0);
+}
+
+.library-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-color);
+}
+.library-header h4 {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.btn-close-sm {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 20px;
+  cursor: pointer;
+  line-height: 1;
+}
+.btn-close-sm:hover {
+  color: var(--text-main);
+}
+
+.library-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.library-section-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-dim);
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.library-item-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 14px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.16s ease;
+}
+.library-item-card:hover {
+  background: rgba(99, 102, 241, 0.14);
+  border-color: var(--accent-primary);
+  transform: translateY(-2px);
+}
+.library-item-icon {
+  font-size: 22px;
+}
+.library-item-name {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-main);
+  line-height: 1.25;
+}
+.library-del-btn {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  background: none;
+  border: none;
+  color: var(--text-dim);
+  cursor: pointer;
+  font-size: 14px;
+}
+.library-del-btn:hover {
+  color: #ef4444;
+}
+
+/* Floating Bottom-Left Zoom & Undo/Redo Pills */
+.canvas-bottom-left-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 65;
+}
+
+.floating-pill-group {
+  display: flex;
+  align-items: center;
+  background: rgba(18, 24, 38, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 3px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.4);
+  gap: 2px;
+}
+
+.pill-icon-btn {
+  width: 30px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-main);
+  font-size: 15px;
+  cursor: pointer;
+  transition: background 0.14s, color 0.14s;
+}
+.pill-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+.pill-icon-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.pill-zoom-val {
+  min-width: 50px;
+  height: 28px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pill-zoom-val:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* Canvas Context Menu */
+.canvas-context-menu {
+  position: fixed;
+  min-width: 205px;
+  background: rgba(18, 24, 38, 0.97);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 11px;
+  padding: 6px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 300;
+}
+.ctx-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  color: var(--text-main);
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+}
+.ctx-item:hover {
+  background: rgba(99, 102, 241, 0.18);
+}
+.ctx-item.danger {
+  color: #fca5a5;
+}
+.ctx-item.danger:hover {
+  background: rgba(239, 68, 68, 0.2);
+}
+.ctx-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 3px 4px;
+}
+
+/* Inline Text Editor Overlay */
+.canvas-inline-editor {
+  position: fixed;
+  z-index: 260;
+  background: transparent;
+  border: 1.5px dashed var(--accent-primary);
+  border-radius: 6px;
+  outline: none;
+  resize: none;
+  padding: 6px 8px;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+/* Laser Cursor */
+.canvas-viewport.laser-mode {
+  cursor: crosshair;
+}
+
+/* ==========================================================================
+   16. Light / Paper Whiteboard Mode (Excalidraw Clean White Canvas)
+   ========================================================================== */
+#mindmap-view.canvas-light-theme .canvas-viewport {
+  background-color: #ffffff;
+}
+#mindmap-view.canvas-light-theme .grid-canvas-bg {
+  background-image: radial-gradient(circle, rgba(15, 23, 42, 0.12) 1.2px, transparent 1.2px);
+}
+#mindmap-view.canvas-light-theme .mindmap-subbar {
+  background: #f8fafc;
+  border-bottom-color: #e2e8f0;
+}
+#mindmap-view.canvas-light-theme .mindmap-title-input,
+#mindmap-view.canvas-light-theme .btn-subtle,
+#mindmap-view.canvas-light-theme .canvas-pill-btn {
+  color: #1e293b;
+}
+#mindmap-view.canvas-light-theme .canvas-pill-btn {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+#mindmap-view.canvas-light-theme .canvas-pill-btn.active,
+#mindmap-view.canvas-light-theme .canvas-pill-btn.primary-pill {
+  background: #eef2ff;
+  border-color: #818cf8;
+  color: #4338ca;
+}
+#mindmap-view.canvas-light-theme .floating-toolbar.excalidraw-toolbar,
+#mindmap-view.canvas-light-theme .canvas-properties-panel,
+#mindmap-view.canvas-light-theme .floating-pill-group,
+#mindmap-view.canvas-light-theme .canvas-library-drawer,
+#mindmap-view.canvas-light-theme .canvas-context-menu {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: #e2e8f0;
+  box-shadow: 0 6px 24px rgba(15, 23, 42, 0.1);
+}
+#mindmap-view.canvas-light-theme .excalidraw-toolbar .tool-divider {
+  background: #e2e8f0;
+}
+#mindmap-view.canvas-light-theme .excalidraw-toolbar .tool-btn,
+#mindmap-view.canvas-light-theme .pill-icon-btn,
+#mindmap-view.canvas-light-theme .pill-zoom-val,
+#mindmap-view.canvas-light-theme .prop-chip,
+#mindmap-view.canvas-light-theme .ctx-item,
+#mindmap-view.canvas-light-theme .library-header h4,
+#mindmap-view.canvas-light-theme .library-item-name {
+  color: #334155;
+}
+#mindmap-view.canvas-light-theme .excalidraw-toolbar .tool-btn:hover,
+#mindmap-view.canvas-light-theme .pill-icon-btn:hover,
+#mindmap-view.canvas-light-theme .pill-zoom-val:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+#mindmap-view.canvas-light-theme .excalidraw-toolbar .tool-btn.active {
+  background: #e0e7ff;
+  color: #4338ca;
+  box-shadow: none;
+}
+#mindmap-view.canvas-light-theme .prop-chip {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+#mindmap-view.canvas-light-theme .prop-chip.active {
+  background: #e0e7ff;
+  border-color: #6366f1;
+  color: #4338ca;
+}
+#mindmap-view.canvas-light-theme .prop-label,
+#mindmap-view.canvas-light-theme .canvas-tool-hint {
+  color: #64748b;
+}
+#mindmap-view.canvas-light-theme .canvas-tool-hint {
+  background: rgba(255, 255, 255, 0.85);
+  border-color: #e2e8f0;
+}
+#mindmap-view.canvas-light-theme .library-item-card {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+#mindmap-view.canvas-light-theme .library-item-card:hover {
+  background: #eef2ff;
+  border-color: #818cf8;
+}
+#mindmap-view.canvas-light-theme .mind-node {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+}
+#mindmap-view.canvas-light-theme .mind-node.center-root-node {
+  background: linear-gradient(135deg, #eef2ff, #f0f9ff);
+  border-color: #6366f1;
+}
+#mindmap-view.canvas-light-theme .node-title-editable,
+#mindmap-view.canvas-light-theme .node-content-editable {
+  color: #0f172a;
+}
+
+
 
 
 

@@ -102,8 +102,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Global Keyboard Shortcuts
   window.addEventListener('keydown', (e) => {
-    // Ignore shortcuts when user is typing in an input or contenteditable
-    if (e.target.tagName === 'INPUT' || e.target.isContentEditable) {
+    // Ignore shortcuts when user is typing in an input, textarea, or contenteditable
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) {
       return;
     }
 
@@ -115,33 +115,90 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    // Escape: Back to Kanban
+    // Escape: Smart hierarchy (deselect / close library first, then return to Kanban)
     if (e.key === 'Escape') {
+      const libDrawer = document.getElementById('canvas-library-drawer');
+      if (libDrawer && libDrawer.classList.contains('open')) {
+        libDrawer.classList.remove('open');
+        return;
+      }
+      if (window.whiteboard && window.whiteboard.selectedIds.size > 0) {
+        window.whiteboard.selectedIds.clear();
+        window.whiteboard.render();
+        window.whiteboard.syncPropertiesPanel();
+        return;
+      }
+      if (window.tabsManager.activeTabId !== 'kanban-main' && window.mindmapApp && window.mindmapApp.activeTool !== 'select') {
+        window.mindmapApp.setActiveTool('select');
+        return;
+      }
       window.tabsManager.switchToTab('kanban-main');
       return;
     }
 
-    // Tool switching shortcuts when in Mindmap view
+    // Tool switching & editing shortcuts when in Mindmap / Whiteboard view
     if (window.tabsManager.activeTabId !== 'kanban-main') {
       const key = e.key.toLowerCase();
-      if (key === 'v') {
-        window.mindmapApp.setActiveTool('select');
-      } else if (key === 'h' || key === ' ') {
-        window.mindmapApp.setActiveTool('pan');
-      } else if (key === 'p') {
-        window.mindmapApp.setActiveTool('draw-pen');
-      } else if (key === 'a') {
-        window.mindmapApp.setActiveTool('draw-arrow');
-      } else if (key === 'e') {
-        window.mindmapApp.setActiveTool('eraser');
-      } else if (key === 'b') {
-        window.mindmapApp.setActiveTool('add-bubble');
-      }
 
-      // Ctrl + Z for Drawing Undo
+      // Ctrl + Z (Undo) & Ctrl + Shift + Z / Ctrl + Y (Redo)
       if ((e.ctrlKey || e.metaKey) && key === 'z') {
         e.preventDefault();
-        window.whiteboard.undo();
+        if (e.shiftKey) window.whiteboard.redo();
+        else window.whiteboard.undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
+        e.preventDefault();
+        window.whiteboard.redo();
+        return;
+      }
+
+      // Ctrl + D: Duplicate selected shapes
+      if ((e.ctrlKey || e.metaKey) && key === 'd') {
+        e.preventDefault();
+        window.whiteboard.duplicateSelected();
+        return;
+      }
+
+      // Delete / Backspace: Remove selected shapes
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (window.whiteboard && window.whiteboard.selectedIds.size > 0) {
+          e.preventDefault();
+          window.whiteboard.deleteSelected();
+          return;
+        }
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      // Excalidraw numeric & letter tool shortcuts
+      const toolMap = {
+        '1': 'select',
+        'v': 'select',
+        'h': 'pan',
+        ' ': 'pan',
+        '2': 'draw-rect',
+        'r': 'draw-rect',
+        '3': 'draw-diamond',
+        'd': 'draw-diamond',
+        '4': 'draw-ellipse',
+        'o': 'draw-ellipse',
+        '5': 'draw-arrow',
+        'a': 'draw-arrow',
+        '6': 'draw-line',
+        '7': 'draw-pen',
+        'p': 'draw-pen',
+        '8': 'draw-text',
+        't': 'draw-text',
+        '9': 'add-image',
+        '0': 'eraser',
+        'e': 'eraser',
+        'b': 'add-bubble',
+        'l': 'laser'
+      };
+      if (toolMap[key]) {
+        if (key === ' ') e.preventDefault();
+        window.mindmapApp.setActiveTool(toolMap[key]);
       }
     }
   });
