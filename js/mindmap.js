@@ -162,7 +162,69 @@ class MindmapEngine {
       if (window.whiteboard && window.whiteboard.renderNow) {
         window.whiteboard.renderNow();
       }
+      this.renderMinimap();
     });
+  }
+
+  renderMinimap() {
+    const mm = document.getElementById('canvas-minimap');
+    if (!mm || !this.viewport) return;
+    const ctx = mm.getContext('2d');
+    const W = mm.width, H = mm.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Collect world bounds of all nodes & shapes
+    let minX = 4200, minY = 4400, maxX = 5600, maxY = 5300;
+    for (const n of this.nodes) {
+      minX = Math.min(minX, n.x - 100);
+      minY = Math.min(minY, n.y - 100);
+      maxX = Math.max(maxX, n.x + 300);
+      maxY = Math.max(maxY, n.y + 180);
+    }
+    if (window.whiteboard && Array.isArray(window.whiteboard.strokes)) {
+      for (const s of window.whiteboard.strokes) {
+        const b = window.whiteboard.getBoundingBox(s);
+        if (b) {
+          minX = Math.min(minX, b.x - 80);
+          minY = Math.min(minY, b.y - 80);
+          maxX = Math.max(maxX, b.x + b.w + 80);
+          maxY = Math.max(maxY, b.y + b.h + 80);
+        }
+      }
+    }
+
+    const spanX = Math.max(800, maxX - minX);
+    const spanY = Math.max(600, maxY - minY);
+    const s = Math.min((W - 12) / spanX, (H - 12) / spanY);
+    const ox = (W - spanX * s) / 2 - minX * s;
+    const oy = (H - spanY * s) / 2 - minY * s;
+    this._minimapTransform = { s, ox, oy };
+
+    // Draw whiteboard shapes on minimap
+    if (window.whiteboard && Array.isArray(window.whiteboard.strokes)) {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.35)';
+      for (const st of window.whiteboard.strokes) {
+        const b = window.whiteboard.getBoundingBox(st);
+        if (b) ctx.fillRect(b.x * s + ox, b.y * s + oy, Math.max(3, b.w * s), Math.max(2, b.h * s));
+      }
+    }
+
+    // Draw mindmap nodes on minimap
+    for (const n of this.nodes) {
+      ctx.fillStyle = n.isCenter ? '#5e6ad2' : (n.color || '#71717a');
+      ctx.fillRect(n.x * s + ox, n.y * s + oy, Math.max(6, 180 * s), Math.max(4, 65 * s));
+    }
+
+    // Draw current viewport box
+    const vw = this.viewport.clientWidth || 1200;
+    const vh = this.viewport.clientHeight || 800;
+    const vx = (-this.panX / this.scale) * s + ox;
+    const vy = (-this.panY / this.scale) * s + oy;
+    const vbw = (vw / this.scale) * s;
+    const vbh = (vh / this.scale) * s;
+    ctx.strokeStyle = '#ededef';
+    ctx.lineWidth = 1.25;
+    ctx.strokeRect(vx, vy, vbw, vbh);
   }
 
   screenToWorld(clientX, clientY) {
@@ -547,10 +609,84 @@ class MindmapEngine {
       }
     });
 
-    // Mindmap PNG Export
+    // Mindmap PNG & SVG Export
     document.getElementById('btn-export-mindmap-img').addEventListener('click', () => {
       this.exportMindmapAsImage();
     });
+    const svgBtn = document.getElementById('btn-export-mindmap-svg');
+    if (svgBtn) {
+      svgBtn.addEventListener('click', () => this.exportMindmapAsSVG());
+    }
+
+    // Minimap click-to-jump navigation
+    const mm = document.getElementById('canvas-minimap');
+    if (mm) {
+      mm.addEventListener('click', (e) => {
+        if (!this._minimapTransform) return;
+        const rect = mm.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const { s, ox, oy } = this._minimapTransform;
+        const worldX = (mx - ox) / s;
+        const worldY = (my - oy) / s;
+        this.centerViewOn(worldX, worldY);
+      });
+    }
+
+    // Clipboard Image Paste (Ctrl+V) & File Drag-and-Drop directly onto Canvas
+    window.addEventListener('paste', (e) => {
+      if (!window.tabsManager || window.tabsManager.activeTabId === 'kanban-main') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable) return;
+      const items = e.clipboardData && e.clipboardData.items;
+      if (!items) return;
+      for (const item of items) {
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (!file) continue;
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            this.createImageNode(ev.target.result);
+            this.showToast('Image pasted to canvas');
+          };
+          reader.readAsDataURL(file);
+          return;
+        }
+      }
+    });
+
+    if (this.viewport) {
+      this.viewport.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+          e.preventDefault();
+        }
+      });
+      this.viewport.addEventListener('drop', (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (!files || files.length === 0) return;
+        const file = files[0];
+        if (file.type && file.type.startsWith('image/')) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            this.createImageNode(ev.target.result);
+            this.showToast('Image dropped onto canvas');
+          };
+          reader.readAsDataURL(file);
+        }
+      });
+
+      // Throttled Live Cursor broadcast over Live Share
+      let lastCursorSent = 0;
+      this.viewport.addEventListener('mousemove', (e) => {
+        const now = Date.now();
+        if (now - lastCursorSent < 75) return;
+        if (!window.liveShare || !window.liveShare.connected || !this.currentCardId) return;
+        lastCursorSent = now;
+        const pt = this.screenToWorld(e.clientX, e.clientY);
+        window.liveShare.broadcastCursor && window.liveShare.broadcastCursor(this.currentCardId, pt);
+      });
+    }
 
     // Back to Kanban button
     document.getElementById('btn-back-to-kanban').addEventListener('click', () => {
@@ -1166,12 +1302,64 @@ class MindmapEngine {
 
   exportMindmapAsImage() {
     const link = document.createElement('a');
-    link.download = `Mindmap_${this.titleInput.value || 'Karte'}.png`;
+    link.download = `Mindmap_${this.titleInput.value || 'Card'}.png`;
     link.href = (window.whiteboard && window.whiteboard.exportCroppedDataURL)
-      ? window.whiteboard.exportCroppedDataURL()
+      ? window.whiteboard.exportCroppedDataURL(this.nodes, this.connections)
       : window.whiteboard.canvas.toDataURL('image/png');
     link.click();
-    this.showToast(window.i18n ? window.i18n.t('toast_export_downloaded') : 'Zeichnungs-Export heruntergeladen');
+    this.showToast(window.i18n ? window.i18n.t('toast_export_downloaded') : 'Export downloaded');
+  }
+
+  exportMindmapAsSVG() {
+    const isLight = window.whiteboard && window.whiteboard.canvasTheme === 'light';
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const n of this.nodes) {
+      minX = Math.min(minX, n.x); minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + 220); maxY = Math.max(maxY, n.y + 90);
+    }
+    if (window.whiteboard) {
+      for (const s of window.whiteboard.strokes) {
+        const b = window.whiteboard.getBoundingBox(s);
+        if (b) {
+          minX = Math.min(minX, b.x); minY = Math.min(minY, b.y);
+          maxX = Math.max(maxX, b.x + b.w); maxY = Math.max(maxY, b.y + b.h);
+        }
+      }
+    }
+    if (!isFinite(minX)) { minX = 4600; minY = 4600; maxX = 5200; maxY = 5000; }
+    const pad = 60;
+    const vx = minX - pad, vy = minY - pad, vw = (maxX - minX) + pad * 2, vh = (maxY - minY) + pad * 2;
+    let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vx} ${vy} ${vw} ${vh}" width="${Math.min(2400, vw)}" height="${Math.min(1800, vh)}">`;
+    svg += `<rect x="${vx}" y="${vy}" width="${vw}" height="${vh}" fill="${isLight ? '#ffffff' : '#0c0c0e'}"/>`;
+    for (const n of this.nodes) {
+      svg += `<rect x="${n.x}" y="${n.y}" width="210" height="72" rx="9" fill="${isLight ? '#ffffff' : '#16161a'}" stroke="${n.color || '#3f3f4a'}" stroke-width="2"/>`;
+      svg += `<text x="${n.x + 14}" y="${n.y + 30}" fill="${isLight ? '#0f172a' : '#ededef'}" font-family="Inter,sans-serif" font-size="14" font-weight="600">${this.escape(n.title)}</text>`;
+    }
+    if (window.whiteboard) {
+      for (const s of window.whiteboard.strokes) {
+        const col = s.color || '#ededef';
+        const sw = s.size || 3;
+        if (s.tool === 'rect') {
+          svg += `<rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" rx="10" fill="${s.bgColor || 'none'}" stroke="${col}" stroke-width="${sw}"/>`;
+        } else if (s.tool === 'ellipse') {
+          svg += `<ellipse cx="${s.x + s.w / 2}" cy="${s.y + s.h / 2}" rx="${Math.abs(s.w / 2)}" ry="${Math.abs(s.h / 2)}" fill="${s.bgColor || 'none'}" stroke="${col}" stroke-width="${sw}"/>`;
+        } else if (s.tool === 'line' || s.tool === 'arrow') {
+          svg += `<line x1="${s.startX}" y1="${s.startY}" x2="${s.endX}" y2="${s.endY}" stroke="${col}" stroke-width="${sw}"/>`;
+        } else if (s.points && s.points.length > 1) {
+          const pts = s.points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+          svg += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round"/>`;
+        }
+      }
+    }
+    svg += '</svg>';
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Mindmap_${this.titleInput.value || 'Card'}.svg`;
+    a.click();
+    URL.revokeObjectURL(url);
+    this.showToast('Vector SVG exported');
   }
 
   showToast(msg) {

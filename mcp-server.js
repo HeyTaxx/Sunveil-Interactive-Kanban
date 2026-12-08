@@ -15,30 +15,41 @@ const readline = require('readline');
 
 const BASE_DIR = __dirname;
 const DATA_FILE = path.join(BASE_DIR, 'data', 'kanban_data.json');
+const BOARDS_DIR = path.join(BASE_DIR, 'data', 'boards');
+
+function resolveBoardFile(boardId) {
+  if (boardId && typeof boardId === 'string') {
+    const safe = boardId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 50);
+    if (safe) return path.join(BOARDS_DIR, `${safe}.json`);
+  }
+  const mainBoard = path.join(BOARDS_DIR, 'main.json');
+  return fs.existsSync(mainBoard) ? mainBoard : DATA_FILE;
+}
 
 // Ensure data folder and file exist
-function getBoardData() {
+function getBoardData(boardId = 'main') {
+  const targetFile = resolveBoardFile(boardId);
   try {
-    if (!fs.existsSync(DATA_FILE)) {
+    if (!fs.existsSync(targetFile)) {
       const defaultData = {
-        title: "🚀 Project Workspace",
+        title: "Project Workspace",
         columns: [
-          { id: "col-1", title: "💡 Ideas & Concepts", color: "#6366f1" },
-          { id: "col-2", title: "⚡ In Progress", color: "#38bdf8" },
-          { id: "col-3", title: "🔍 Review & Testing", color: "#f59e0b" },
-          { id: "col-4", title: "✅ Done", color: "#10b981" }
+          { id: "col-1", title: "Ideas & Concepts", color: "#5e6ad2" },
+          { id: "col-2", title: "In Progress", color: "#38bdf8" },
+          { id: "col-3", title: "Review & Testing", color: "#eab308" },
+          { id: "col-4", title: "Done", color: "#22c55e" }
         ],
         cards: []
       };
-      fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-      fs.writeFileSync(DATA_FILE, JSON.stringify(defaultData, null, 2), 'utf8');
+      fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+      fs.writeFileSync(targetFile, JSON.stringify(defaultData, null, 2), 'utf8');
       return defaultData;
     }
-    const raw = fs.readFileSync(DATA_FILE, 'utf8');
+    const raw = fs.readFileSync(targetFile, 'utf8');
     return JSON.parse(raw);
   } catch (err) {
     return {
-      title: "🚀 Project Workspace",
+      title: "Project Workspace",
       columns: [],
       cards: [],
       error: err.message
@@ -46,16 +57,16 @@ function getBoardData() {
   }
 }
 
-function saveBoardData(data) {
+function saveBoardData(data, boardId = 'main') {
+  const targetFile = resolveBoardFile(boardId);
   try {
-    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
-    // Write atomically
-    const tempFile = DATA_FILE + '.tmp';
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    const tempFile = targetFile + '.tmp';
     fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tempFile, DATA_FILE);
+    fs.renameSync(tempFile, targetFile);
     return true;
   } catch (err) {
-    console.error("Fehler beim Speichern der Board-Daten:", err);
+    console.error("Error saving board data:", err);
     return false;
   }
 }

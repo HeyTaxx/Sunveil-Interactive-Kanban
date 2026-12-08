@@ -833,5 +833,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Check auth immediately
   checkServerAuthStatus();
 
+  // Register Offline PWA Service Worker (works on localhost & HTTPS)
+  if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
+
   console.log('✨ Sunveil Interactive Kanban & Mindmap ready.');
 });

@@ -352,6 +352,33 @@ class LiveShareEngine {
       }
       return;
     }
+
+    if (msg.type === 'cursor_move') {
+      const { cardId, point, name, color } = msg.data || {};
+      if (window.tabsManager && window.tabsManager.activeTabId === cardId && point) {
+        this.renderRemoteCursor(msg.senderId, name || 'Teammate', color || '#5e6ad2', point);
+      }
+      return;
+    }
+  }
+
+  renderRemoteCursor(senderId, name, color, worldPt) {
+    const layer = document.getElementById('live-cursors-layer');
+    if (!layer || !window.mindmapApp) return;
+    const screen = window.mindmapApp.worldToScreen(worldPt.x, worldPt.y);
+    const vpRect = window.mindmapApp.viewport.getBoundingClientRect();
+    let el = document.getElementById(`remote-cursor-${senderId}`);
+    if (!el) {
+      el = document.createElement('div');
+      el.id = `remote-cursor-${senderId}`;
+      el.className = 'remote-cursor-pill';
+      el.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="${color}"><path d="M3 3l7 18 3-7 7-3L3 3z"/></svg><span style="background:${color};">${name}</span>`;
+      layer.appendChild(el);
+    }
+    el.style.transform = `translate(${screen.x - vpRect.left}px, ${screen.y - vpRect.top}px)`;
+    el.style.opacity = '1';
+    clearTimeout(el._hideTimer);
+    el._hideTimer = setTimeout(() => { el.style.opacity = '0'; }, 4000);
   }
 
   // Broadcasts full board update to all other connected peers in the active board room
@@ -407,6 +434,25 @@ class LiveShareEngine {
         boardId: this.activeBoardId,
         type: 'laser_point',
         data: { cardId, point, color: this.userColor }
+      })
+    }).catch(() => {});
+  }
+
+  // Broadcasts live collaborative cursor position
+  broadcastCursor(cardId, point) {
+    if (!this.connected) return;
+    fetch('/api/live/broadcast', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-client-id': this.clientId,
+        'x-board-id': this.activeBoardId
+      },
+      body: JSON.stringify({
+        senderId: this.clientId,
+        boardId: this.activeBoardId,
+        type: 'cursor_move',
+        data: { cardId, point, name: this.userName, color: this.userColor }
       })
     }).catch(() => {});
   }

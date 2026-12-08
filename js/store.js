@@ -577,8 +577,73 @@ class DataStore {
 
   getCardsInColumn(columnId) {
     return this.data.cards
-      .filter(c => c.columnId === columnId)
+      .filter(c => c.columnId === columnId && !c.archived)
       .sort((a, b) => a.order - b.order);
+  }
+
+  getArchivedCards() {
+    return (this.data.cards || []).filter(c => c.archived);
+  }
+
+  updateCardMeta(cardId, patch) {
+    const card = this.getCard(cardId);
+    if (!card) return;
+    Object.assign(card, patch);
+    this.save();
+  }
+
+  archiveCard(cardId) {
+    const card = this.getCard(cardId);
+    if (!card) return;
+    card.archived = true;
+    card.archivedAt = Date.now();
+    this.logActivity(`Archived "${card.title}"`);
+    this.save();
+  }
+
+  restoreCard(cardId) {
+    const card = this.getCard(cardId);
+    if (!card) return;
+    card.archived = false;
+    delete card.archivedAt;
+    this.logActivity(`Restored "${card.title}"`);
+    this.save();
+  }
+
+  purgeArchivedCards() {
+    this.data.cards = this.data.cards.filter(c => !c.archived);
+    this.save();
+  }
+
+  setColumnWipLimit(columnId, limit) {
+    const col = this.data.columns.find(c => c.id === columnId);
+    if (col) {
+      const n = parseInt(limit, 10);
+      col.wipLimit = (n > 0) ? n : 0;
+      this.save();
+    }
+  }
+
+  toggleColumnCollapsed(columnId) {
+    const col = this.data.columns.find(c => c.id === columnId);
+    if (col) {
+      col.collapsed = !col.collapsed;
+      this.save();
+    }
+  }
+
+  logActivity(text) {
+    if (!Array.isArray(this.data.activityLog)) this.data.activityLog = [];
+    const author = (window.liveShare && window.liveShare.userName) ? window.liveShare.userName : 'User';
+    this.data.activityLog.unshift({
+      id: 'act-' + Date.now().toString(36),
+      text,
+      author,
+      time: Date.now()
+    });
+    if (this.data.activityLog.length > 100) {
+      this.data.activityLog = this.data.activityLog.slice(0, 100);
+    }
   }
 
   updateCardTitle(cardId, newTitle) {
@@ -616,6 +681,13 @@ class DataStore {
       cardsInOld.forEach((c, idx) => {
         c.order = idx;
       });
+      const destCol = this.data.columns.find(c => c.id === targetColumnId);
+      if (destCol) {
+        this.logActivity(`Moved "${card.title}" → ${destCol.title}`);
+        if (window.sunveilFeatures && window.sunveilFeatures.notifyDiscordIfEnabled) {
+          window.sunveilFeatures.notifyDiscordIfEnabled('Card Moved', `**${card.title}** → ${destCol.title}`);
+        }
+      }
     }
 
     this.save();

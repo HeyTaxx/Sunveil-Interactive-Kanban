@@ -7,7 +7,9 @@ class KanbanEngine {
     this.columnsContainer = document.getElementById('kanban-columns');
     this.boardTitleEl = document.getElementById('board-title-editable');
     this.searchInput = document.getElementById('card-search-input');
+    this.priorityFilterEl = document.getElementById('card-priority-filter');
     this.filterQuery = '';
+    this.filterPriority = '';
 
     this.draggedCardId = null;
     this.draggedColumnId = null;
@@ -33,10 +35,16 @@ class KanbanEngine {
       });
     }
 
-    // Search filter
+    // Search & Priority filter
     if (this.searchInput) {
       this.searchInput.addEventListener('input', () => {
         this.filterQuery = this.searchInput.value.toLowerCase().trim();
+        this.render();
+      });
+    }
+    if (this.priorityFilterEl) {
+      this.priorityFilterEl.addEventListener('change', () => {
+        this.filterPriority = this.priorityFilterEl.value;
         this.render();
       });
     }
@@ -89,11 +97,15 @@ class KanbanEngine {
       const colEl = this.createColumnElement(column);
       this.columnsContainer.appendChild(colEl);
     }
+
+    if (window.sunveilFeatures && window.sunveilFeatures.renderActiveAltView) {
+      window.sunveilFeatures.renderActiveAltView();
+    }
   }
 
   createColumnElement(column) {
     const colEl = document.createElement('div');
-    colEl.className = 'kanban-column';
+    colEl.className = `kanban-column ${column.collapsed ? 'collapsed' : ''}`;
     colEl.dataset.columnId = column.id;
     colEl.draggable = true;
 
@@ -102,19 +114,31 @@ class KanbanEngine {
     if (this.filterQuery) {
       cards = cards.filter(c => 
         c.title.toLowerCase().includes(this.filterQuery) ||
+        (c.description && c.description.toLowerCase().includes(this.filterQuery)) ||
+        (c.assignee && c.assignee.toLowerCase().includes(this.filterQuery)) ||
         (c.tags && c.tags.some(t => t.name.toLowerCase().includes(this.filterQuery)))
       );
     }
+    if (this.filterPriority) {
+      cards = cards.filter(c => (c.priority || 'none') === this.filterPriority);
+    }
+
+    const wipLimit = column.wipLimit || 0;
+    const wipExceeded = wipLimit > 0 && cards.length > wipLimit;
+    const countLabel = wipLimit > 0 ? `${cards.length}/${wipLimit}` : `${cards.length}`;
 
     colEl.innerHTML = `
       <div class="column-header">
         <div class="column-title-group">
           <span class="column-drag-handle" title="${window.i18n.t('drag_column_title')}">⋮⋮</span>
-          <span class="column-dot" style="background:${column.color || '#6366f1'}"></span>
+          <span class="column-dot" style="background:${column.color || '#5e6ad2'}"></span>
           <span class="column-title" contenteditable="true" spellcheck="false">${this.escape(column.title)}</span>
-          <span class="column-count">${cards.length}</span>
+          <span class="column-count ${wipExceeded ? 'wip-exceeded' : ''}" title="Click to set WIP limit">${countLabel}</span>
         </div>
         <div class="column-header-actions">
+          <button class="column-collapse-btn" title="${column.collapsed ? 'Expand column' : 'Collapse column'}">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="${column.collapsed ? '9 18 15 12 9 6' : '15 18 9 12 15 6'}"/></svg>
+          </button>
           <button class="column-add-btn" title="${window.i18n.t('btn_add_card_inline')}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19"></line>
@@ -133,6 +157,29 @@ class KanbanEngine {
         <button class="btn-add-card-inline">${window.i18n.t('btn_add_card_inline')}</button>
       </div>
     `;
+
+    // WIP Limit click handler
+    const countBadge = colEl.querySelector('.column-count');
+    if (countBadge) {
+      countBadge.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const val = prompt(`Set WIP limit for "${column.title}" (0 = unlimited):`, String(wipLimit));
+        if (val !== null) {
+          window.store.setColumnWipLimit(column.id, val);
+          this.render();
+        }
+      });
+    }
+
+    // Column Collapse button
+    const collapseBtn = colEl.querySelector('.column-collapse-btn');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.store.toggleColumnCollapsed(column.id);
+        this.render();
+      });
+    }
 
     // Column Drag & Drop (Tauschen der Spalten/Tabellen)
     colEl.addEventListener('dragstart', (e) => {
@@ -314,15 +361,45 @@ class KanbanEngine {
       `;
     }
 
+    // Rich metadata badges (Priority, Due Date, Checklist progress, Assignee, Time Spent)
+    const prioColors = { urgent: '#ef4444', high: '#f97316', medium: '#eab308', low: '#3b82f6' };
+    const prioHtml = (card.priority && card.priority !== 'none')
+      ? `<span class="card-meta-pill prio-${card.priority}" style="border-color:${prioColors[card.priority]}55; color:${prioColors[card.priority]};">${card.priority.toUpperCase()}</span>`
+      : '';
+
+    let dueHtml = '';
+    if (card.dueDate) {
+      const today = new Date().toISOString().slice(0, 10);
+      const isOverdue = card.dueDate < today;
+      dueHtml = `<span class="card-meta-pill ${isOverdue ? 'overdue' : ''}" title="Due Date">${card.dueDate}</span>`;
+    }
+
+    const checklist = Array.isArray(card.checklist) ? card.checklist : [];
+    const checkDone = checklist.filter(i => i.done).length;
+    const checkHtml = checklist.length > 0
+      ? `<span class="indicator-item ${checkDone === checklist.length ? 'done' : ''}" title="Checklist">${checkDone}/${checklist.length}</span>`
+      : '';
+
+    const assigneeHtml = card.assignee
+      ? `<span class="card-assignee-pill" title="Assignee">${this.escape(card.assignee.slice(0, 12))}</span>`
+      : '';
+
+    const timeMins = Math.floor((card.timeSpent || 0) / 60);
+    const timeHtml = timeMins > 0
+      ? `<span class="indicator-item" title="Time tracked">${timeMins}m</span>`
+      : '';
+
     cardEl.innerHTML = `
       <div class="card-top-badges">
+        ${prioHtml}
+        ${dueHtml}
         ${githubBadgeHtml}
         ${tagsHtml}
       </div>
-      <div class="card-title-text" contenteditable="true" spellcheck="false" title="${window.i18n ? window.i18n.t('card_title_hint') : 'Klicken zum Bearbeiten des Titels'}">${this.escape(card.title)}</div>
+      <div class="card-title-text" contenteditable="true" spellcheck="false" title="${window.i18n ? window.i18n.t('card_title_hint') : 'Click to edit title'}">${this.escape(card.title)}</div>
       <div class="card-footer">
         <div class="card-indicators">
-          <span class="indicator-item" title="${window.i18n ? window.i18n.t('indicator_nodes', { count: nodeCount }) : nodeCount + ' Mindmap-Knoten'}">
+          <span class="indicator-item" title="${window.i18n ? window.i18n.t('indicator_nodes', { count: nodeCount }) : nodeCount + ' nodes'}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="9"/>
               <path d="M12 8v8"/>
@@ -330,22 +407,38 @@ class KanbanEngine {
             ${nodeCount}
           </span>
           ${hasDrawings ? `
-            <span class="indicator-item" title="${window.i18n ? window.i18n.t('indicator_drawings', { count: drawingCount }) : drawingCount + ' Skizzen/Zeichnungen'}" style="color:var(--accent-emerald);">
+            <span class="indicator-item" title="${window.i18n ? window.i18n.t('indicator_drawings', { count: drawingCount }) : drawingCount + ' drawings'}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M12 19l7-7 3 3-7 7-3-3z"/>
               </svg>
               ${drawingCount}
             </span>
           ` : ''}
+          ${checkHtml}
+          ${timeHtml}
+          ${assigneeHtml}
         </div>
-        <div class="card-mindmap-hint" title="${window.i18n ? window.i18n.t('mindmap_hint') : 'Doppelklick = Mindmap öffnen'}">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="9 18 15 12 9 6"/>
-          </svg>
-          ${window.i18n ? window.i18n.t('mindmap_badge') : 'Mindmap'}
+        <div style="display:flex; align-items:center; gap:4px;">
+          <button class="card-details-btn" title="Card Details, Checklist & Comments">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          </button>
+          <div class="card-mindmap-hint" title="${window.i18n ? window.i18n.t('mindmap_hint') : 'Double-click = Open Mindmap'}">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="9 18 15 12 9 6"/>
+            </svg>
+            ${window.i18n ? window.i18n.t('mindmap_badge') : 'Mindmap'}
+          </div>
         </div>
       </div>
     `;
+
+    const detailsBtn = cardEl.querySelector('.card-details-btn');
+    if (detailsBtn) {
+      detailsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (window.sunveilFeatures) window.sunveilFeatures.openCardDrawer(card.id);
+      });
+    }
 
     // Direct inline title editing with auto-save
     const cardTitleEl = cardEl.querySelector('.card-title-text');

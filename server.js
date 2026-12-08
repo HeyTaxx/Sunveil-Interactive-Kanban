@@ -72,7 +72,83 @@ const BOARDS_DIR = path.join(DATA_DIR, 'boards');
 const BOARDS_INDEX_FILE = path.join(DATA_DIR, 'boards_index.json');
 const AUTH_FILE = path.join(DATA_DIR, 'server_auth.json');
 const ERROR_LOG_FILE = path.join(DATA_DIR, 'sunveil-errors.log');
+const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
+const SHARE_TOKENS_FILE = path.join(DATA_DIR, 'share_tokens.json');
+const USERS_FILE = path.join(DATA_DIR, 'users.json');
+const INTEGRATIONS_FILE = path.join(DATA_DIR, 'integrations_config.json');
 const DATA_FILE = path.join(DATA_DIR, 'kanban_data.json'); // Legacy & fallback path
+
+if (!fs.existsSync(BACKUPS_DIR)) {
+  try { fs.mkdirSync(BACKUPS_DIR, { recursive: true }); } catch (e) {}
+}
+
+function readJSONSafe(filePath, fallback) {
+  try {
+    if (fs.existsSync(filePath)) return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (e) {}
+  return fallback;
+}
+
+function writeJSONSafe(filePath, data) {
+  const tmp = filePath + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  fs.renameSync(tmp, filePath);
+}
+
+function createBackupSnapshot(label = 'auto') {
+  try {
+    if (!fs.existsSync(BACKUPS_DIR)) fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const id = `backup-${stamp}-${label.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20)}`;
+    const boards = {};
+    if (fs.existsSync(BOARDS_DIR)) {
+      for (const f of fs.readdirSync(BOARDS_DIR)) {
+        if (f.endsWith('.json')) {
+          const bId = f.replace(/\.json$/, '');
+          boards[bId] = readJSONSafe(path.join(BOARDS_DIR, f), null);
+        }
+      }
+    }
+    const payload = {
+      id,
+      createdAt: Date.now(),
+      label,
+      boardsIndex: readJSONSafe(BOARDS_INDEX_FILE, []),
+      boards
+    };
+    const outFile = path.join(BACKUPS_DIR, `${id}.json`);
+    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'));
+    fs.writeFileSync(outFile + '.gz', gz);
+
+    // Keep max 20 most recent backups
+    const files = fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')).sort().reverse();
+    for (const old of files.slice(20)) {
+      try { fs.unlinkSync(path.join(BACKUPS_DIR, old)); } catch (e) {}
+    }
+    return { id, file: `${id}.json.gz`, size: gz.length, createdAt: payload.createdAt };
+  } catch (e) {
+    appendErrorLog('SERVER', 'ERROR', 'Backup snapshot failed: ' + e.message);
+    return null;
+  }
+}
+
+function isValidShareToken(boardId, token) {
+  if (!boardId || !token) return false;
+  const tokens = readJSONSafe(SHARE_TOKENS_FILE, {});
+  return Boolean(tokens[boardId] && tokens[boardId] === token);
+}
+
+// Schedule automatic daily backup (and create one on startup if none today)
+setTimeout(() => {
+  try {
+    const todayPrefix = `backup-${new Date().toISOString().slice(0, 10)}`;
+    const existing = fs.existsSync(BACKUPS_DIR) ? fs.readdirSync(BACKUPS_DIR) : [];
+    if (!existing.some(f => f.startsWith(todayPrefix))) {
+      createBackupSnapshot('daily');
+    }
+  } catch (e) {}
+}, 4000);
+setInterval(() => createBackupSnapshot('daily'), 24 * 60 * 60 * 1000);
 
 function appendErrorLog(source, level, message, details = '') {
   try {
@@ -600,7 +676,12 @@ const server = http.createServer(async (req, res) => {
   const isPublicRoute = pathname === '/api/ping' || pathname === '/api/log';
   const isApiRoute = pathname.startsWith('/api/');
 
-  if (isApiRoute && !isAuthRoute && !isPublicRoute) {
+  // Allow Read-Only access to /api/data and /api/version with a valid board share token
+  const shareTokenParam = parsedUrl.searchParams.get('share') || req.headers['x-share-token'];
+  const shareBoardParam = sanitizeBoardId(parsedUrl.searchParams.get('boardId'));
+  const isValidReadOnlyShare = (req.method === 'GET' && (pathname === '/api/data' || pathname === '/api/version') && isValidShareToken(shareBoardParam, shareTokenParam));
+
+  if (isApiRoute && !isAuthRoute && !isPublicRoute && !isValidReadOnlyShare) {
     if (isAuthRequired() && !validateSession(req)) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
@@ -659,10 +740,23 @@ const server = http.createServer(async (req, res) => {
       }
 
       let isValid = false;
+      let userRole = 'admin';
       if (auth.type === 'env') {
         isValid = (password === auth.envPassword);
       } else if (auth.type === 'file') {
         isValid = verifyPassword(password, auth.passwordHash, auth.salt);
+      }
+
+      // Also check configured multi-user accounts in data/users.json
+      if (!isValid) {
+        const users = readJSONSafe(USERS_FILE, []);
+        for (const u of users) {
+          if (verifyPassword(password, u.passwordHash, u.salt)) {
+            isValid = true;
+            userRole = u.role || 'member';
+            break;
+          }
+        }
       }
 
       if (!isValid) {
@@ -915,6 +1009,302 @@ const server = http.createServer(async (req, res) => {
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'text/plain' });
       res.end(e.message);
+    }
+    return;
+  }
+
+  // 1c. API: Global Cross-Board Search
+  if (pathname === '/api/search' && req.method === 'GET') {
+    const q = (parsedUrl.searchParams.get('q') || '').toLowerCase().trim();
+    const index = getBoardsIndex();
+    const results = [];
+    for (const b of index) {
+      const bData = readJSONSafe(getBoardFilePath(b.id), null);
+      if (!bData || !Array.isArray(bData.cards)) continue;
+      for (const c of bData.cards) {
+        if (c.archived) continue;
+        const hay = `${c.title || ''} ${c.description || ''} ${(c.tags || []).map(t => t.name).join(' ')}`.toLowerCase();
+        if (!q || hay.includes(q)) {
+          const col = (bData.columns || []).find(col => col.id === c.columnId);
+          results.push({
+            boardId: b.id,
+            boardTitle: b.title,
+            cardId: c.id,
+            title: c.title,
+            columnTitle: col ? col.title : '',
+            priority: c.priority || 'none',
+            dueDate: c.dueDate || ''
+          });
+        }
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ results: results.slice(0, 60) }));
+    return;
+  }
+
+  // 1d. API: Read-Only Board Share Link Generator
+  if (pathname === '/api/boards/share' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 16 * 1024);
+      const { boardId, revoke } = JSON.parse(body || '{}');
+      const safeId = sanitizeBoardId(boardId);
+      const tokens = readJSONSafe(SHARE_TOKENS_FILE, {});
+      if (revoke) {
+        delete tokens[safeId];
+        writeJSONSafe(SHARE_TOKENS_FILE, tokens);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ revoked: true }));
+        return;
+      }
+      if (!tokens[safeId]) {
+        tokens[safeId] = crypto.randomBytes(16).toString('hex');
+        writeJSONSafe(SHARE_TOKENS_FILE, tokens);
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ boardId: safeId, token: tokens[safeId] }));
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  // 1e. API: Backups & Snapshots
+  if (pathname === '/api/backups' && req.method === 'GET') {
+    try {
+      const files = fs.existsSync(BACKUPS_DIR)
+        ? fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')).sort().reverse()
+        : [];
+      const list = files.map(f => {
+        const st = fs.statSync(path.join(BACKUPS_DIR, f));
+        return { id: f.replace(/\.json\.gz$/, ''), file: f, size: st.size, createdAt: st.mtimeMs };
+      });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ backups: list }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/backups/create' && req.method === 'POST') {
+    const snap = createBackupSnapshot('manual');
+    res.writeHead(snap ? 200 : 500, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(snap ? { success: true, backup: snap } : { error: 'Backup failed' }));
+    return;
+  }
+
+  if (pathname === '/api/backups/restore' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 16 * 1024);
+      const { file } = JSON.parse(body || '{}');
+      const safeFile = path.basename(file || '');
+      const fullPath = path.join(BACKUPS_DIR, safeFile);
+      if (!safeFile.endsWith('.json.gz') || !fs.existsSync(fullPath)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Backup not found' }));
+        return;
+      }
+      // Safety snapshot before restoring
+      createBackupSnapshot('pre-restore');
+      const raw = zlib.gunzipSync(fs.readFileSync(fullPath)).toString('utf8');
+      const snap = JSON.parse(raw);
+      if (Array.isArray(snap.boardsIndex)) saveBoardsIndex(snap.boardsIndex);
+      if (snap.boards && typeof snap.boards === 'object') {
+        for (const [bId, bData] of Object.entries(snap.boards)) {
+          if (bData) writeJSONSafe(getBoardFilePath(bId), bData);
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ restored: true }));
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  // 1f. API: Admin Diagnostics & User Management
+  if (pathname === '/api/admin/status' && req.method === 'GET') {
+    const mem = process.memoryUsage();
+    const backupsCount = fs.existsSync(BACKUPS_DIR) ? fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')).length : 0;
+    const recentLogs = fs.existsSync(ERROR_LOG_FILE)
+      ? fs.readFileSync(ERROR_LOG_FILE, 'utf8').trim().split('\n').slice(-80).join('\n')
+      : '(No errors logged yet)';
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      uptimeSec: Math.floor(process.uptime()),
+      rssMB: +(mem.rss / 1024 / 1024).toFixed(1),
+      heapMB: +(mem.heapUsed / 1024 / 1024).toFixed(1),
+      nodeVersion: process.version,
+      platform: `${os.platform()} ${os.arch()}`,
+      isServerMode,
+      activeSessions: activeSessions.size,
+      liveClients: liveClients.size,
+      boardsCount: getBoardsIndex().length,
+      backupsCount,
+      recentLogs
+    }));
+    return;
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'GET') {
+    const users = readJSONSafe(USERS_FILE, []).map(u => ({
+      id: u.id, username: u.username, role: u.role, createdAt: u.createdAt
+    }));
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ users }));
+    return;
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 32 * 1024);
+      const { username, password, role } = JSON.parse(body || '{}');
+      const cleanUser = (username || '').trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 32);
+      if (!cleanUser || !password || password.length < 4) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Username and password (min 4 chars) required.' }));
+        return;
+      }
+      const users = readJSONSafe(USERS_FILE, []);
+      const salt = crypto.randomBytes(16).toString('hex');
+      const passwordHash = hashPassword(password, salt);
+      const allowedRole = ['admin', 'member', 'viewer'].includes(role) ? role : 'member';
+      const existingIdx = users.findIndex(u => u.username === cleanUser);
+      const record = { id: 'u-' + Date.now().toString(36), username: cleanUser, role: allowedRole, salt, passwordHash, createdAt: Date.now() };
+      if (existingIdx >= 0) users[existingIdx] = record;
+      else users.push(record);
+      writeJSONSafe(USERS_FILE, users);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ success: true, user: { id: record.id, username: record.username, role: record.role } }));
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/admin/users' && req.method === 'DELETE') {
+    const targetId = parsedUrl.searchParams.get('id');
+    const users = readJSONSafe(USERS_FILE, []).filter(u => u.id !== targetId);
+    writeJSONSafe(USERS_FILE, users);
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ deleted: true }));
+    return;
+  }
+
+  // 1g. API: Integrations (Discord Webhook & Local Gitea Sync)
+  if (pathname === '/api/integrations/config' && req.method === 'GET') {
+    const cfg = readJSONSafe(INTEGRATIONS_FILE, {
+      discordWebhook: '',
+      discordEnabled: false,
+      giteaUrl: 'http://192.168.0.22:3000',
+      giteaToken: '',
+      giteaRepo: ''
+    });
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(cfg));
+    return;
+  }
+
+  if (pathname === '/api/integrations/config' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 64 * 1024);
+      const cfg = JSON.parse(body || '{}');
+      writeJSONSafe(INTEGRATIONS_FILE, cfg);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ saved: true }));
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/integrations/discord' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 64 * 1024);
+      const { title, description, color } = JSON.parse(body || '{}');
+      const cfg = readJSONSafe(INTEGRATIONS_FILE, {});
+      if (!cfg.discordWebhook || !cfg.discordWebhook.startsWith('https://discord.com/api/webhooks/')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Invalid or missing Discord Webhook URL' }));
+        return;
+      }
+      const target = new URL(cfg.discordWebhook);
+      const postPayload = JSON.stringify({
+        username: 'Sunveil Kanban',
+        embeds: [{
+          title: title || 'Board Update',
+          description: description || '',
+          color: color || 6187730,
+          timestamp: new Date().toISOString()
+        }]
+      });
+      const dReq = https.request({
+        hostname: target.hostname,
+        port: 443,
+        path: target.pathname + target.search,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(postPayload) },
+        timeout: 10000
+      }, (dRes) => {
+        dRes.resume();
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sent: dRes.statusCode >= 200 && dRes.statusCode < 300, status: dRes.statusCode }));
+      });
+      dReq.on('error', (err) => {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: err.message }));
+      });
+      dReq.write(postPayload);
+      dReq.end();
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/integrations/gitea/sync' && req.method === 'POST') {
+    try {
+      const cfg = readJSONSafe(INTEGRATIONS_FILE, {});
+      if (!cfg.giteaUrl || !cfg.giteaRepo) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Configure Gitea URL and owner/repo first.' }));
+        return;
+      }
+      const base = cfg.giteaUrl.replace(/\/+$/, '');
+      const target = new URL(`${base}/api/v1/repos/${cfg.giteaRepo}/issues?state=open&limit=50`);
+      const lib = target.protocol === 'https:' ? https : http;
+      const headers = { 'Accept': 'application/json' };
+      if (cfg.giteaToken) headers['Authorization'] = `token ${cfg.giteaToken}`;
+      const gReq = lib.request({
+        hostname: target.hostname,
+        port: target.port || (target.protocol === 'https:' ? 443 : 80),
+        path: target.pathname + target.search,
+        method: 'GET',
+        headers,
+        timeout: 10000
+      }, (gRes) => {
+        let raw = '';
+        gRes.on('data', c => raw += c);
+        gRes.on('end', () => {
+          res.writeHead(gRes.statusCode || 200, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(raw);
+        });
+      });
+      gReq.on('error', (err) => {
+        res.writeHead(502, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Gitea unreachable: ' + err.message }));
+      });
+      gReq.end();
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
     }
     return;
   }
@@ -1354,6 +1744,10 @@ const server = http.createServer(async (req, res) => {
     path.join(resolvedBase, 'data', 'profile').toLowerCase(),
     path.join(resolvedBase, 'data', 'webview2_profile').toLowerCase(),
     path.join(resolvedBase, 'data', 'server_auth.json').toLowerCase(),
+    path.join(resolvedBase, 'data', 'users.json').toLowerCase(),
+    path.join(resolvedBase, 'data', 'share_tokens.json').toLowerCase(),
+    path.join(resolvedBase, 'data', 'integrations_config.json').toLowerCase(),
+    path.join(resolvedBase, 'data', 'backups').toLowerCase(),
     path.join(resolvedBase, 'data', 'sunveil-errors.log').toLowerCase(),
     path.join(resolvedBase, '.git').toLowerCase(),
     path.join(resolvedBase, 'node_modules').toLowerCase(),

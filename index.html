@@ -137,6 +137,22 @@
         <span class="status-text" data-i18n="status_saved">Saved</span>
       </div>
 
+      <!-- Command Palette (Ctrl+K) -->
+      <button class="icon-btn" id="btn-open-cmdk" title="Command Palette & Global Search (Ctrl+K)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span style="font-size:11px; opacity:0.7;">Ctrl+K</span>
+      </button>
+
+      <!-- Activity & Archive Drawer -->
+      <button class="icon-btn" id="btn-open-utility-drawer" title="Activity Feed & Archive">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      </button>
+
+      <!-- Admin, Backups, Integrations & Users -->
+      <button class="icon-btn" id="btn-open-admin" title="Settings, Backups, Integrations & Server Health">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      </button>
+
       <!-- Server Mode & Auth Pill -->
       <div class="server-auth-badge" id="server-auth-pill" style="display:none;" title="Server-Status">
         <span class="server-dot"></span>
@@ -163,6 +179,22 @@
           <span class="board-subtitle" data-i18n="board_subtitle">Double-click any card to open its visual mindmap & canvas</span>
         </div>
         <div class="board-controls">
+          <!-- View Switcher: Board / List / Calendar -->
+          <div class="view-switcher" id="kanban-view-switcher">
+            <button class="view-tab active" data-view="board" title="Kanban Board View">Board</button>
+            <button class="view-tab" data-view="list" title="Table / List View">List</button>
+            <button class="view-tab" data-view="calendar" title="Due Date Calendar View">Calendar</button>
+          </div>
+
+          <!-- Priority Filter -->
+          <select id="card-priority-filter" class="compact-select" title="Filter by Priority">
+            <option value="">All Priorities</option>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+
           <div class="search-box">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="11" cy="11" r="8"/>
@@ -176,10 +208,16 @@
         </div>
       </div>
 
-      <!-- Columns Scroll Area -->
+      <!-- Columns Scroll Area (Board View) -->
       <div class="kanban-columns-container" id="kanban-columns">
         <!-- Rendered dynamically -->
       </div>
+
+      <!-- List / Table View (Linear Style) -->
+      <div class="kanban-alt-view" id="kanban-list-view" style="display:none;"></div>
+
+      <!-- Calendar / Timeline View -->
+      <div class="kanban-alt-view" id="kanban-calendar-view" style="display:none;"></div>
     </section>
 
     <!-- 2. MINDMAP & WHITEBOARD VIEW (Active when a card tab is chosen) -->
@@ -218,9 +256,12 @@
             </svg>
             <span data-i18n="canvas_library">Library</span>
           </button>
-          <button class="canvas-pill-btn" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export PNG">
+          <button class="canvas-pill-btn" id="btn-export-mindmap-img" data-i18n-title="btn_export_mindmap_title" title="Export Complete PNG (Nodes + Drawings)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
             <span>PNG</span>
+          </button>
+          <button class="canvas-pill-btn" id="btn-export-mindmap-svg" title="Export Vector SVG">
+            <span>SVG</span>
           </button>
         </div>
       </div>
@@ -529,6 +570,8 @@
       <div id="mindmap-viewport" class="canvas-viewport">
         <!-- Viewport-sized HiDPI Whiteboard Canvas (Zero 400MB texture lag, razor-sharp at any zoom) -->
         <canvas id="whiteboard-canvas" class="drawing-layer"></canvas>
+        <!-- Real-Time Collaborative Cursors Layer -->
+        <div id="live-cursors-layer" class="live-cursors-layer"></div>
         <!-- Coordinate Transformation Container -->
         <div id="mindmap-world" class="canvas-world">
           <!-- Grid Background Pattern -->
@@ -537,6 +580,10 @@
           <svg id="mindmap-connections-svg" class="connections-layer"></svg>
           <!-- HTML Mindmap Nodes Container -->
           <div id="mindmap-nodes-container" class="nodes-layer nodes-container"></div>
+        </div>
+        <!-- Toggleable Canvas Minimap (Bottom-Right) -->
+        <div class="canvas-minimap-wrap" id="canvas-minimap-wrap">
+          <canvas id="canvas-minimap" width="168" height="112"></canvas>
         </div>
       </div>
     </section>
@@ -1200,6 +1247,216 @@
     </div>
   </div>
 
+  <!-- Slide-Over: Card Detail Drawer (Linear / Trello Style) -->
+  <aside class="slide-drawer" id="card-detail-drawer">
+    <div class="drawer-header">
+      <div style="display:flex; align-items:center; gap:8px; flex:1; min-width:0;">
+        <select id="drawer-card-column" class="compact-select"></select>
+        <button class="canvas-pill-btn" id="btn-drawer-timer" title="Start / Pause Focus Timer">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span id="drawer-timer-text">00:00</span>
+        </button>
+      </div>
+      <button class="btn-close" id="btn-close-card-drawer">&times;</button>
+    </div>
+
+    <div class="drawer-body">
+      <input type="text" id="drawer-card-title" class="drawer-title-input" placeholder="Card title...">
+
+      <div class="drawer-meta-grid">
+        <div class="drawer-field">
+          <label>Priority</label>
+          <select id="drawer-card-priority" class="form-input">
+            <option value="none">None</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="drawer-field">
+          <label>Due Date</label>
+          <input type="date" id="drawer-card-due" class="form-input">
+        </div>
+        <div class="drawer-field">
+          <label>Assignee</label>
+          <input type="text" id="drawer-card-assignee" class="form-input" placeholder="Name or @handle">
+        </div>
+      </div>
+
+      <!-- Tags / Labels -->
+      <div class="drawer-section">
+        <label class="drawer-section-label">Labels</label>
+        <div class="drawer-tags-list" id="drawer-tags-list"></div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <input type="text" id="drawer-new-tag-name" class="form-input" placeholder="Add label..." style="flex:1;">
+          <input type="color" id="drawer-new-tag-color" value="#5e6ad2" class="swatch-custom" style="width:32px; height:32px;">
+          <button class="btn btn-secondary" id="btn-drawer-add-tag">Add</button>
+        </div>
+      </div>
+
+      <!-- Markdown Description -->
+      <div class="drawer-section">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="drawer-section-label">Description (Markdown)</label>
+          <button class="btn-link-sm" id="btn-toggle-md-preview">Preview</button>
+        </div>
+        <textarea id="drawer-card-desc" class="form-input drawer-textarea" rows="4" placeholder="Add details, **bold**, `code`, or - bullet points..."></textarea>
+        <div id="drawer-md-preview" class="drawer-md-preview" style="display:none;"></div>
+      </div>
+
+      <!-- Checklist / Subtasks -->
+      <div class="drawer-section">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="drawer-section-label">Checklist</label>
+          <span id="drawer-checklist-progress" class="muted-small">0/0</span>
+        </div>
+        <div class="checklist-bar-track"><div class="checklist-bar-fill" id="drawer-checklist-bar"></div></div>
+        <div class="drawer-checklist" id="drawer-checklist-items"></div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <input type="text" id="drawer-new-check-input" class="form-input" placeholder="Add subtask..." style="flex:1;">
+          <button class="btn btn-secondary" id="btn-drawer-add-check">Add</button>
+        </div>
+      </div>
+
+      <!-- Comments -->
+      <div class="drawer-section">
+        <label class="drawer-section-label">Comments</label>
+        <div class="drawer-comments" id="drawer-comments-list"></div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <input type="text" id="drawer-new-comment-input" class="form-input" placeholder="Write a comment..." style="flex:1;">
+          <button class="btn btn-secondary" id="btn-drawer-add-comment">Post</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-footer">
+      <button class="btn btn-primary" id="btn-drawer-open-mindmap">Open Mindmap &amp; Canvas</button>
+      <div style="display:flex; gap:6px;">
+        <button class="btn btn-secondary" id="btn-drawer-archive" title="Move to Archive">Archive</button>
+        <button class="btn btn-secondary danger-text" id="btn-drawer-delete" title="Delete Permanently">Delete</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Slide-Over: Activity Feed & Archive Drawer -->
+  <aside class="slide-drawer" id="utility-drawer">
+    <div class="drawer-header">
+      <div class="view-switcher">
+        <button class="view-tab active" data-util-tab="activity">Activity</button>
+        <button class="view-tab" data-util-tab="archive">Archive</button>
+      </div>
+      <button class="btn-close" id="btn-close-utility-drawer">&times;</button>
+    </div>
+    <div class="drawer-body" id="utility-drawer-body"></div>
+  </aside>
+
+  <!-- Modal: Command Palette (Ctrl+K) -->
+  <div class="modal-backdrop" id="modal-command-palette" style="display:none; align-items:flex-start; padding-top:12vh;">
+    <div class="cmdk-dialog">
+      <div class="cmdk-input-row">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="text" id="cmdk-input" placeholder="Search cards across all boards or run a command..." autocomplete="off">
+        <kbd class="cmdk-kbd">ESC</kbd>
+      </div>
+      <div class="cmdk-results" id="cmdk-results"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Settings, Integrations (Discord/Gitea), Backups, Users & Server Health -->
+  <div class="modal-backdrop" id="modal-admin-settings" style="display:none;">
+    <div class="modal-dialog mcp-dialog">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <h3>Workspace Settings &amp; Server Admin</h3>
+        </div>
+        <button class="btn-close" id="btn-close-admin-modal">&times;</button>
+      </div>
+      <div class="mcp-tab-nav" id="admin-tab-nav">
+        <button class="active" data-admin-tab="integrations">Integrations (Discord &amp; Gitea)</button>
+        <button data-admin-tab="backups">Backups &amp; Snapshots</button>
+        <button data-admin-tab="users">Users &amp; Share Links</button>
+        <button data-admin-tab="health">Server Health &amp; Logs</button>
+      </div>
+      <div class="mcp-tab-body" id="admin-tab-body">
+        <!-- Tab 1: Integrations -->
+        <div class="admin-panel active" id="admin-panel-integrations">
+          <div class="admin-card">
+            <h4>Discord Webhook Notifications</h4>
+            <p class="muted-small">Send automatic embeds to Discord when cards are created or moved across columns.</p>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <input type="url" id="int-discord-url" class="form-input" placeholder="https://discord.com/api/webhooks/..." style="flex:1;">
+              <button class="btn btn-secondary" id="btn-test-discord">Test</button>
+            </div>
+            <label style="display:flex; align-items:center; gap:8px; margin-top:8px; font-size:12px; color:var(--text-muted);">
+              <input type="checkbox" id="int-discord-enabled"> Enable automatic Discord notifications
+            </label>
+          </div>
+          <div class="admin-card" style="margin-top:12px;">
+            <h4>Gitea Issue Sync (Local or Self-Hosted)</h4>
+            <p class="muted-small">Import open issues from your Gitea instance (e.g. http://192.168.0.22:3000) directly into the active board.</p>
+            <div class="drawer-meta-grid" style="margin-top:8px;">
+              <input type="url" id="int-gitea-url" class="form-input" placeholder="http://192.168.0.22:3000">
+              <input type="text" id="int-gitea-repo" class="form-input" placeholder="owner/repo">
+              <input type="password" id="int-gitea-token" class="form-input" placeholder="Gitea Access Token (optional)">
+            </div>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+              <button class="btn btn-primary" id="btn-save-integrations">Save Config</button>
+              <button class="btn btn-secondary" id="btn-sync-gitea">Import Open Issues</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Backups -->
+        <div class="admin-panel" id="admin-panel-backups" style="display:none;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+            <span class="muted-small">Automatic daily snapshots are stored compressed in <code>data/backups/</code>.</span>
+            <button class="btn btn-primary" id="btn-create-backup">Create Snapshot Now</button>
+          </div>
+          <div id="admin-backups-list" class="admin-list"></div>
+        </div>
+
+        <!-- Tab 3: Users & Share Links -->
+        <div class="admin-panel" id="admin-panel-users" style="display:none;">
+          <div class="admin-card">
+            <h4>Read-Only Guest Share Link (Active Board)</h4>
+            <p class="muted-small">Share a read-only view of the current board without exposing your admin password.</p>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <input type="text" id="share-readonly-url" class="form-input" readonly placeholder="Click Generate to create a read-only link..." style="flex:1;">
+              <button class="btn btn-primary" id="btn-generate-share-link">Generate</button>
+              <button class="btn btn-secondary" id="btn-copy-share-link">Copy</button>
+              <button class="btn btn-secondary danger-text" id="btn-revoke-share-link">Revoke</button>
+            </div>
+          </div>
+          <div class="admin-card" style="margin-top:12px;">
+            <h4>Team Accounts &amp; Roles</h4>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <input type="text" id="new-user-name" class="form-input" placeholder="Username" style="flex:1;">
+              <input type="password" id="new-user-pass" class="form-input" placeholder="Password" style="flex:1;">
+              <select id="new-user-role" class="compact-select">
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+                <option value="viewer">Viewer</option>
+              </select>
+              <button class="btn btn-primary" id="btn-add-user">Add</button>
+            </div>
+            <div id="admin-users-list" class="admin-list" style="margin-top:10px;"></div>
+          </div>
+        </div>
+
+        <!-- Tab 4: Health & Logs -->
+        <div class="admin-panel" id="admin-panel-health" style="display:none;">
+          <div id="admin-health-stats" class="health-grid"></div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin:12px 0 6px;">
+            <label class="drawer-section-label">Server &amp; Client Error Log (data/sunveil-errors.log)</label>
+            <button class="btn btn-secondary" id="btn-refresh-health">Refresh</button>
+          </div>
+          <pre id="admin-error-logs" class="admin-log-box">Loading...</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Notification Toast -->
   <div id="toast-notification" class="toast-popup">
     <span id="toast-message">Notification</span>
@@ -1214,6 +1471,7 @@
   <script src="js/liveshare.js"></script>
   <script src="js/github.js"></script>
   <script src="js/kanban.js"></script>
+  <script src="js/features.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

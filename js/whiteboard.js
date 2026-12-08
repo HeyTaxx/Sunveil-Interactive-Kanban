@@ -451,10 +451,34 @@ class WhiteboardEngine {
   onMouseMove(e) {
     const pt = this.getWorldCoords(e);
 
-    // Handle Select interactions
+    // Handle Select interactions (with Smart Snapping Alignment Guides!)
     if (this.interactionMode === 'move') {
-      const dx = pt.x - this.dragStartWorld.x;
-      const dy = pt.y - this.dragStartWorld.y;
+      let dx = pt.x - this.dragStartWorld.x;
+      let dy = pt.y - this.dragStartWorld.y;
+      this.activeGuides = [];
+
+      // Smart snap to other shapes' edges & centers within 7px
+      if (this.selectedIds.size === 1) {
+        const el = this.getSelectedElements()[0];
+        const snap = this.initialSnapshots.get(el.id);
+        if (el && snap && ['rect', 'diamond', 'ellipse', 'text'].includes(el.tool)) {
+          const testX = snap.x + dx;
+          const testY = snap.y + dy;
+          const w = Math.abs(el.w || 100);
+          const h = Math.abs(el.h || 40);
+          const thresh = 7;
+          for (const other of this.strokes) {
+            if (other.id === el.id) continue;
+            const ob = this.getBoundingBox(other);
+            if (!ob) continue;
+            if (Math.abs(testX - ob.x) < thresh) { dx = ob.x - snap.x; this.activeGuides.push({ x: ob.x }); }
+            else if (Math.abs((testX + w / 2) - (ob.x + ob.w / 2)) < thresh) { dx = (ob.x + ob.w / 2 - w / 2) - snap.x; this.activeGuides.push({ x: ob.x + ob.w / 2 }); }
+            if (Math.abs(testY - ob.y) < thresh) { dy = ob.y - snap.y; this.activeGuides.push({ y: ob.y }); }
+            else if (Math.abs((testY + h / 2) - (ob.y + ob.h / 2)) < thresh) { dy = (ob.y + ob.h / 2 - h / 2) - snap.y; this.activeGuides.push({ y: ob.y + ob.h / 2 }); }
+          }
+        }
+      }
+
       this.forEachSelected(el => {
         const snap = this.initialSnapshots.get(el.id);
         if (!snap) return;
@@ -535,6 +559,7 @@ class WhiteboardEngine {
     if (this.interactionMode === 'move' || this.interactionMode === 'resize' || this.interactionMode === 'curve') {
       this.interactionMode = null;
       this.resizeHandle = null;
+      this.activeGuides = [];
       this.initialSnapshots.clear();
       this.saveToCard();
       this.render();
@@ -1018,13 +1043,28 @@ class WhiteboardEngine {
       ctx.restore();
     }
 
+    // Draw smart snapping alignment guides
+    if (Array.isArray(this.activeGuides) && this.activeGuides.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#5e6ad2';
+      ctx.lineWidth = 1 / scale;
+      ctx.setLineDash([4 / scale, 4 / scale]);
+      for (const g of this.activeGuides) {
+        ctx.beginPath();
+        if (g.x !== undefined) { ctx.moveTo(g.x, visRect.y); ctx.lineTo(g.x, visRect.y + visRect.h); }
+        if (g.y !== undefined) { ctx.moveTo(visRect.x, g.y); ctx.lineTo(visRect.x + visRect.w, g.y); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Draw fading laser trails
     if (this.laserTrails.length > 0) {
       this.drawLaserTrails();
     }
   }
 
-  exportCroppedDataURL() {
+  exportCroppedDataURL(mindmapNodes = [], mindmapConnections = []) {
     const isLight = this.canvasTheme === 'light';
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (const s of this.strokes) {
@@ -1035,6 +1075,12 @@ class WhiteboardEngine {
         maxX = Math.max(maxX, b.x + b.w);
         maxY = Math.max(maxY, b.y + b.h);
       }
+    }
+    for (const n of (mindmapNodes || [])) {
+      minX = Math.min(minX, n.x);
+      minY = Math.min(minY, n.y);
+      maxX = Math.max(maxX, n.x + 240);
+      maxY = Math.max(maxY, n.y + 100);
     }
     if (!isFinite(minX)) {
       return this.canvas.toDataURL('image/png');
@@ -1048,9 +1094,44 @@ class WhiteboardEngine {
     const prevCtx = this.ctx;
     this.ctx = off.getContext('2d');
     this.ctx.scale(2, 2);
-    this.ctx.fillStyle = isLight ? '#ffffff' : '#0a0d14';
+    this.ctx.fillStyle = isLight ? '#ffffff' : '#0c0c0e';
     this.ctx.fillRect(0, 0, w, h);
     this.ctx.translate(-minX + pad, -minY + pad);
+
+    // Draw mindmap connections & nodes first
+    for (const conn of (mindmapConnections || [])) {
+      const a = mindmapNodes.find(n => n.id === conn.fromId);
+      const b = mindmapNodes.find(n => n.id === conn.toId);
+      if (a && b) {
+        this.ctx.save();
+        this.ctx.strokeStyle = conn.color || '#5e6ad2';
+        this.ctx.lineWidth = 2;
+        this.ctx.beginPath();
+        this.ctx.moveTo(a.x + 105, a.y + 36);
+        this.ctx.lineTo(b.x + 105, b.y + 36);
+        this.ctx.stroke();
+        this.ctx.restore();
+      }
+    }
+    for (const n of (mindmapNodes || [])) {
+      this.ctx.save();
+      this.ctx.fillStyle = isLight ? '#ffffff' : '#16161a';
+      this.ctx.strokeStyle = n.isCenter ? '#5e6ad2' : (n.color || '#3f3f4a');
+      this.ctx.lineWidth = n.isCenter ? 2 : 1.5;
+      this.roundedRectPath(this.ctx, n.x, n.y, 210, 74, 9);
+      this.ctx.fill();
+      this.ctx.stroke();
+      this.ctx.fillStyle = isLight ? '#0f172a' : '#ededef';
+      this.ctx.font = '600 14px Inter, sans-serif';
+      this.ctx.fillText((n.title || '').slice(0, 28), n.x + 14, n.y + 30);
+      if (n.content) {
+        this.ctx.fillStyle = isLight ? '#475569' : '#8a8a93';
+        this.ctx.font = '400 12px Inter, sans-serif';
+        this.ctx.fillText((n.content || '').slice(0, 34), n.x + 14, n.y + 52);
+      }
+      this.ctx.restore();
+    }
+
     for (const s of this.strokes) this.drawStroke(s);
     this.ctx = prevCtx;
     return off.toDataURL('image/png');
