@@ -29,6 +29,7 @@ scratch_*.js
 *.pdb
 bin/
 obj/
+dist/
 
 # Node.js
 node_modules/

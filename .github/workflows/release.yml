@@ -1,0 +1,110 @@
+name: Auto Release Windows Build (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release version tag (e.g. v1.3.0)'
+        required: true
+        default: 'v1.3.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Sunveil.exe & Publish GitHub Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Determine release tag & version
+        id: meta
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.tag }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag.StartsWith("v")) { $tag = "v$tag" }
+          $ver = $tag.TrimStart("v") -replace '[^0-9.].*$', ''
+          if (-not $ver) { $ver = "1.0.0" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish Sunveil.exe (win-x64 single-file)
+        shell: pwsh
+        run: |
+          dotnet publish build/host/SunveilHost.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained false `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:Version=${{ steps.meta.outputs.version }} `
+            -o dist/bin
+
+      - name: Package portable Windows release ZIP & checksums
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.meta.outputs.tag }}"
+          $bundleDir = "dist/Sunveil-$tag-win-x64"
+          New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
+
+          # Copy built executable
+          Copy-Item "dist/bin/Sunveil.exe" "$bundleDir/Sunveil.exe"
+          Copy-Item "dist/bin/Sunveil.exe" "dist/Sunveil.exe"
+
+          # Copy application runtime files (zero personal data)
+          $files = @(
+            "index.html",
+            "server.js",
+            "mcp-server.js",
+            "sw.js",
+            "manifest.json",
+            "Start-Kanban.cmd",
+            "Start-Server.cmd",
+            "README.md",
+            "LICENSE"
+          )
+          foreach ($f in $files) {
+            if (Test-Path $f) { Copy-Item $f "$bundleDir/$f" }
+          }
+          Copy-Item "css" "$bundleDir/css" -Recurse
+          Copy-Item "js" "$bundleDir/js" -Recurse
+
+          # Create portable ZIP archive
+          $zipPath = "dist/Sunveil-$tag-win-x64.zip"
+          Compress-Archive -Path "$bundleDir/*" -DestinationPath $zipPath -Force
+
+          # Generate SHA-256 checksums
+          $h1 = (Get-FileHash "dist/Sunveil.exe" -Algorithm SHA256).Hash.ToLower()
+          $h2 = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          @(
+            "$h1  Sunveil.exe",
+            "$h2  Sunveil-$tag-win-x64.zip"
+          ) | Out-File -FilePath "dist/checksums.txt" -Encoding utf8
+
+      - name: Create GitHub Release & Upload Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Sunveil ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          files: |
+            dist/Sunveil.exe
+            dist/Sunveil-${{ steps.meta.outputs.tag }}-win-x64.zip
+            dist/checksums.txt
