@@ -48,6 +48,8 @@ class MindmapEngine {
     const card = window.store.getCard(cardId);
     if (!card) return;
 
+    if (!this.viewport) this.viewport = document.getElementById('mindmap-viewport');
+    if (!this.world) this.world = document.getElementById('mindmap-world');
     if (!this.nodesContainer) {
       this.nodesContainer = document.getElementById('mindmap-nodes-container') || document.getElementById('mindmap-nodes');
     }
@@ -56,34 +58,21 @@ class MindmapEngine {
     }
 
     const column = window.store.data.columns.find(c => c.id === card.columnId);
-    this.parentColBadge.textContent = column ? column.title : 'Kanban';
-    this.titleInput.value = card.title;
+    if (this.parentColBadge) this.parentColBadge.textContent = column ? column.title : 'Kanban';
+    if (this.titleInput) this.titleInput.value = card.title;
 
-    // Initialize mindmap data if missing
-    if (!card.mindmap) {
-      card.mindmap = {
-        nodes: [
-          {
-            id: 'center-root',
-            isCenter: true,
-            type: 'bubble',
-            title: card.title,
-            content: 'Zentrale Mindmap für diese Aufgabe.',
-            x: 4800,
-            y: 4800,
-            color: '#6366f1'
-          }
-        ],
-        connections: [],
-        drawings: []
-      };
-      window.store.save();
+    // Initialize mindmap data if missing or malformed
+    if (!card.mindmap || typeof card.mindmap !== 'object') {
+      card.mindmap = { nodes: [], connections: [], drawings: [] };
     }
+    if (!Array.isArray(card.mindmap.nodes)) card.mindmap.nodes = [];
+    if (!Array.isArray(card.mindmap.connections)) card.mindmap.connections = [];
+    if (!Array.isArray(card.mindmap.drawings)) card.mindmap.drawings = [];
 
-    this.nodes = card.mindmap.nodes || [];
-    this.connections = card.mindmap.connections || [];
+    this.nodes = card.mindmap.nodes;
+    this.connections = card.mindmap.connections;
 
-    // Ensure center root node exists and has card title
+    // Ensure center root node always exists with valid finite coordinates
     let centerNode = this.nodes.find(n => n.id === 'center-root' || n.isCenter);
     if (!centerNode) {
       centerNode = {
@@ -91,35 +80,80 @@ class MindmapEngine {
         isCenter: true,
         type: 'bubble',
         title: card.title,
-        content: '',
+        content: 'Double-click the canvas or use the toolbar to add notes, shapes, and links.',
         x: 4800,
         y: 4800,
-        color: '#6366f1'
+        color: '#5e6ad2'
       };
       this.nodes.unshift(centerNode);
+      window.store.save();
     } else {
       centerNode.title = card.title;
+      if (!Number.isFinite(centerNode.x)) centerNode.x = 4800;
+      if (!Number.isFinite(centerNode.y)) centerNode.y = 4800;
     }
 
-    // Set Whiteboard drawings for this card
-    window.whiteboard.setCard(cardId, card.mindmap.drawings || []);
+    // Set Whiteboard drawings for this card (isolated so a whiteboard error never blocks nodes)
+    try {
+      if (window.whiteboard && window.whiteboard.setCard) {
+        window.whiteboard.setCard(cardId, card.mindmap.drawings || []);
+      }
+    } catch (e) {
+      console.error('Whiteboard setCard error:', e);
+    }
 
     // Render nodes & SVG lines
     this.renderNodes();
     this.renderConnections();
 
-    // Center canvas view around the center node
-    this.centerViewOn(centerNode.x, centerNode.y);
+    // Center canvas view immediately AND re-verify after layout paint (handles display:none -> flex transition)
+    this.centerViewOn(centerNode.x, centerNode.y, true);
+    requestAnimationFrame(() => {
+      if (this.currentCardId === cardId) {
+        if (window.whiteboard && window.whiteboard.resizeCanvas) {
+          window.whiteboard.resizeCanvas();
+        }
+        this.centerViewOn(centerNode.x, centerNode.y, true);
+        this.renderConnections();
+      }
+    });
   }
 
-  centerViewOn(worldX, worldY) {
-    const rect = this.viewport.getBoundingClientRect();
-    const width = rect.width || this.viewport.clientWidth || window.innerWidth || 1200;
-    const height = rect.height || this.viewport.clientHeight || (window.innerHeight - 94) || 800;
+  centerViewOn(worldX, worldY, immediate = false) {
+    const safeX = Number.isFinite(worldX) ? worldX : 4800;
+    const safeY = Number.isFinite(worldY) ? worldY : 4800;
+    const rect = this.viewport ? this.viewport.getBoundingClientRect() : { width: 0, height: 0 };
+    const width = rect.width || (this.viewport && this.viewport.clientWidth) || window.innerWidth || 1200;
+    const height = rect.height || (this.viewport && this.viewport.clientHeight) || (window.innerHeight - 94) || 800;
     this.scale = 1.0;
-    this.panX = -(worldX * this.scale) + (width / 2) - 100;
-    this.panY = -(worldY * this.scale) + (height / 2) - 40;
-    this.updateTransform();
+    this.panX = -(safeX * this.scale) + (width / 2) - 120;
+    this.panY = -(safeY * this.scale) + (height / 2) - 50;
+    if (immediate) {
+      this.applyTransformNow();
+    } else {
+      this.updateTransform();
+    }
+  }
+
+  applyTransformNow() {
+    if (this._transformRaf) {
+      cancelAnimationFrame(this._transformRaf);
+      this._transformRaf = null;
+    }
+    if (this.world) {
+      this.world.style.transform = `translate(${Math.round(this.panX)}px, ${Math.round(this.panY)}px) scale(${this.scale})`;
+    }
+    if (this.zoomLevelText) {
+      this.zoomLevelText.textContent = `${Math.round(this.scale * 100)}%`;
+    }
+    try {
+      if (window.whiteboard && window.whiteboard.renderNow) {
+        window.whiteboard.renderNow();
+      }
+    } catch (e) {}
+    try {
+      this.renderMinimap();
+    } catch (e) {}
   }
 
   centerOnMainCard() {
@@ -1206,7 +1240,11 @@ class MindmapEngine {
       if (copyBtn) {
         copyBtn.onclick = (e) => {
           e.stopPropagation();
-          if (navigator.clipboard) navigator.clipboard.writeText(node.content || '');
+          if (window.copyTextToClipboard) {
+            window.copyTextToClipboard(node.content || '');
+          } else if (navigator.clipboard) {
+            navigator.clipboard.writeText(node.content || '');
+          }
           this.showToast('Code copied');
         };
       }

@@ -1411,6 +1411,20 @@ const server = http.createServer(async (req, res) => {
       }
 
       const result = getMcp().callTool(tool, args || {});
+
+      // Broadcast live board update over SSE whenever an MCP tool mutates the board
+      if (tool !== 'kanban_get_board' && tool !== 'kanban_list_columns' && tool !== 'kanban_list_cards' && tool !== 'kanban_get_card') {
+        try {
+          const updatedBoard = getMcp().getBoardData((args && args.boardId) || 'main');
+          broadcastLiveEvent({
+            type: 'board_update',
+            senderId: 'mcp-ai',
+            boardId: (args && args.boardId) || 'main',
+            data: updatedBoard
+          }, null, (args && args.boardId) || 'main');
+        } catch (e) {}
+      }
+
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(result));
     } catch (err) {

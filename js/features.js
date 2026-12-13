@@ -821,7 +821,7 @@ class SunveilFeatures {
     });
     document.getElementById('btn-copy-share-link')?.addEventListener('click', () => {
       const val = document.getElementById('share-readonly-url').value;
-      if (val) navigator.clipboard.writeText(val).then(() => this.toast('Link copied'));
+      if (val && window.copyTextToClipboard) window.copyTextToClipboard(val).then(() => this.toast('Link copied'));
     });
     document.getElementById('btn-revoke-share-link')?.addEventListener('click', async () => {
       await fetch('/api/boards/share', {

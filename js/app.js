@@ -262,6 +262,36 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  // Reliable cross-origin / HTTP / WebView2 Clipboard helper (works on http://192.168.x.x where navigator.clipboard is undefined)
+  window.copyTextToClipboard = function(text) {
+    const str = String(text || '');
+    const execFallback = () => new Promise((resolve, reject) => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = str;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, str.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) resolve(true);
+        else reject(new Error('execCommand copy returned false'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(str).then(() => true).catch(() => execFallback());
+    }
+    return execFallback();
+  };
+
   // Heartbeat to keep native desktop host alive (skipped in 24/7 Server Mode)
   window._sunveilServerMode = false;
   setInterval(() => {
@@ -284,6 +314,21 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (btnOpenMcp && mcpModal) {
     btnOpenMcp.addEventListener('click', () => {
+      // Populate MCP JSON config with live server URL when running on LAN/Proxmox
+      const origin = window.location.origin;
+      const isRemote = origin && /^https?:\/\//i.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(origin);
+      const serverEntry = {
+        command: 'node',
+        args: ['c:/Users/Admin/Documents/Sunveil Interactive Kanban/mcp-server.js']
+      };
+      if (isRemote) {
+        serverEntry.env = { SUNVEIL_SERVER_URL: origin };
+      }
+      const formattedCfg = JSON.stringify({ mcpServers: { 'sunveil-kanban': serverEntry } }, null, 2);
+      const claudeCodeEl = document.getElementById('code-claude-config');
+      const ideCodeEl = document.getElementById('code-ide-config');
+      if (claudeCodeEl) claudeCodeEl.textContent = formattedCfg;
+      if (ideCodeEl) ideCodeEl.textContent = formattedCfg;
       mcpModal.style.display = 'flex';
     });
   }
@@ -310,28 +355,32 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Copy Claude Config
+  // Copy Claude Config (uses HTTP-safe clipboard fallback)
   const btnCopyClaude = document.getElementById('btn-copy-claude-config');
   if (btnCopyClaude) {
     btnCopyClaude.addEventListener('click', () => {
       const code = document.getElementById('code-claude-config').textContent;
-      navigator.clipboard.writeText(code).then(() => {
-        btnCopyClaude.textContent = window.i18n ? window.i18n.t('btn_copied') : '✅ Kopiert!';
-        showGlobalToast(window.i18n ? window.i18n.t('btn_copied') : 'Claude MCP-Konfiguration kopiert');
-        setTimeout(() => { btnCopyClaude.textContent = window.i18n ? window.i18n.t('btn_copy') : '📋 Kopieren'; }, 2000);
+      window.copyTextToClipboard(code).then(() => {
+        btnCopyClaude.textContent = window.i18n ? window.i18n.t('btn_copied') : 'Copied!';
+        showGlobalToast(window.i18n ? window.i18n.t('btn_copied') : 'Claude MCP configuration copied');
+        setTimeout(() => { btnCopyClaude.textContent = window.i18n ? window.i18n.t('btn_copy') : 'Copy'; }, 2000);
+      }).catch(() => {
+        showGlobalToast('Could not copy automatically — select the text and press Ctrl+C');
       });
     });
   }
 
-  // Copy IDE Config
+  // Copy IDE Config (uses HTTP-safe clipboard fallback)
   const btnCopyIde = document.getElementById('btn-copy-ide-config');
   if (btnCopyIde) {
     btnCopyIde.addEventListener('click', () => {
       const code = document.getElementById('code-ide-config').textContent;
-      navigator.clipboard.writeText(code).then(() => {
-        btnCopyIde.textContent = window.i18n ? window.i18n.t('btn_copied') : '✅ Kopiert!';
-        showGlobalToast(window.i18n ? window.i18n.t('btn_copied') : 'IDE MCP-Konfiguration kopiert');
-        setTimeout(() => { btnCopyIde.textContent = window.i18n ? window.i18n.t('btn_copy') : '📋 Kopieren'; }, 2000);
+      window.copyTextToClipboard(code).then(() => {
+        btnCopyIde.textContent = window.i18n ? window.i18n.t('btn_copied') : 'Copied!';
+        showGlobalToast(window.i18n ? window.i18n.t('btn_copied') : 'IDE MCP configuration copied');
+        setTimeout(() => { btnCopyIde.textContent = window.i18n ? window.i18n.t('btn_copy') : 'Copy'; }, 2000);
+      }).catch(() => {
+        showGlobalToast('Could not copy automatically — select the text and press Ctrl+C');
       });
     });
   }
@@ -457,7 +506,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (btnCopyGitCmd) {
     btnCopyGitCmd.addEventListener('click', () => {
       const cmd = 'git clone https://github.com/HeyTaxx/Sunveil-Interactive-Kanban.git && cd Sunveil-Interactive-Kanban && docker compose up -d';
-      navigator.clipboard.writeText(cmd).then(() => {
+      window.copyTextToClipboard(cmd).then(() => {
         showGlobalToast(window.i18n ? window.i18n.t('copied') : 'Copied! ✓');
         btnCopyGitCmd.textContent = window.i18n ? window.i18n.t('copied') : 'Copied! ✓';
         setTimeout(() => {

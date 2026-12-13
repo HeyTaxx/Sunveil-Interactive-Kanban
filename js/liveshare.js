@@ -317,12 +317,16 @@ class LiveShareEngine {
           const currentCardId = window.tabsManager.activeTabId;
           const card = window.store.getCard(currentCardId);
           if (card) {
-            window.mindmapApp.nodes = card.mindmap ? card.mindmap.nodes : [];
-            window.mindmapApp.connections = card.mindmap ? card.mindmap.connections : [];
-            window.mindmapApp.renderNodes();
-            window.mindmapApp.renderConnections();
-            if (window.whiteboard && card.mindmap && card.mindmap.drawings) {
-              window.whiteboard.setCard(currentCardId, card.mindmap.drawings);
+            if (!card.mindmap || !Array.isArray(card.mindmap.nodes) || card.mindmap.nodes.length === 0) {
+              window.mindmapApp.loadCard(currentCardId);
+            } else {
+              window.mindmapApp.nodes = card.mindmap.nodes;
+              window.mindmapApp.connections = card.mindmap.connections || [];
+              window.mindmapApp.renderNodes();
+              window.mindmapApp.renderConnections();
+              if (window.whiteboard && card.mindmap.drawings) {
+                window.whiteboard.setCard(currentCardId, card.mindmap.drawings);
+              }
             }
           }
         }

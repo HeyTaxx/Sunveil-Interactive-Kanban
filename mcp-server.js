@@ -11,11 +11,69 @@
 
 const fs = require('fs');
 const path = require('path');
+const http = require('http');
+const https = require('https');
 const readline = require('readline');
 
 const BASE_DIR = __dirname;
 const DATA_FILE = path.join(BASE_DIR, 'data', 'kanban_data.json');
 const BOARDS_DIR = path.join(BASE_DIR, 'data', 'boards');
+const REMOTE_CFG_FILE = path.join(BASE_DIR, 'data', 'remote_server.txt');
+
+function detectRemoteServerUrl() {
+  if (process.env.SUNVEIL_SERVER_URL) {
+    return process.env.SUNVEIL_SERVER_URL.trim().replace(/\/+$/, '');
+  }
+  try {
+    if (fs.existsSync(REMOTE_CFG_FILE)) {
+      const raw = fs.readFileSync(REMOTE_CFG_FILE, 'utf8').trim().replace(/\/+$/, '');
+      if (/^https?:\/\//i.test(raw)) return raw;
+    }
+  } catch (e) {}
+  return '';
+}
+
+function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    try {
+      const fullUrl = new URL(urlPath, baseUrl.endsWith('/') ? baseUrl : baseUrl + '/');
+      const isHttps = fullUrl.protocol === 'https:';
+      const payload = bodyObj ? JSON.stringify(bodyObj) : null;
+      const headers = { 'Accept': 'application/json' };
+      if (payload) {
+        headers['Content-Type'] = 'application/json';
+        headers['Content-Length'] = Buffer.byteLength(payload);
+      }
+      if (process.env.SUNVEIL_MCP_TOKEN) {
+        headers['X-MCP-Token'] = process.env.SUNVEIL_MCP_TOKEN;
+      }
+      const req = (isHttps ? https : http).request({
+        hostname: fullUrl.hostname,
+        port: fullUrl.port || (isHttps ? 443 : 80),
+        path: fullUrl.pathname + fullUrl.search,
+        method,
+        headers,
+        timeout: timeoutMs
+      }, (res) => {
+        let chunks = '';
+        res.on('data', d => { chunks += d; });
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try { resolve(JSON.parse(chunks)); } catch (e) { reject(e); }
+          } else {
+            reject(new Error(`HTTP ${res.statusCode}: ${chunks.slice(0, 160)}`));
+          }
+        });
+      });
+      req.on('timeout', () => { req.destroy(); reject(new Error('Remote MCP timeout')); });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
 
 function resolveBoardFile(boardId) {
   if (boardId && typeof boardId === 'string') {
@@ -726,31 +784,73 @@ function handleMessage(message) {
   }
 }
 
-// Stdio JSON-RPC Stream
-const rl = readline.createInterface({
-  input: process.stdin,
-  output: process.stdout,
-  terminal: false
-});
+// Async JSON-RPC wrapper supporting remote Sunveil servers (e.g. Proxmox/Docker via remote_server.txt or SUNVEIL_SERVER_URL)
+async function handleMessageAsync(message) {
+  const { id, method, params } = message || {};
+  const remoteUrl = detectRemoteServerUrl();
 
-rl.on('line', (line) => {
-  const trimmed = line.trim();
-  if (!trimmed) return;
-
-  try {
-    const msg = JSON.parse(trimmed);
-    const resp = handleMessage(msg);
-    if (resp) {
-      process.stdout.write(JSON.stringify(resp) + '\n');
+  if (remoteUrl && method === 'tools/call') {
+    const { name, arguments: args } = params || {};
+    try {
+      const remoteRes = await remoteHttpRequest(remoteUrl, 'POST', '/api/mcp', {
+        tool: name,
+        arguments: args || {}
+      });
+      return { jsonrpc: '2.0', id, result: remoteRes };
+    } catch (err) {
+      // Fallback to local disk if remote server is offline
     }
-  } catch (err) {
-    process.stdout.write(JSON.stringify({
-      jsonrpc: "2.0",
-      id: null,
-      error: { code: -32700, message: "Parse error: " + err.message }
-    }) + '\n');
   }
-});
+
+  if (remoteUrl && method === 'resources/read' && params && params.uri === 'kanban://board') {
+    try {
+      const remoteBoard = await remoteHttpRequest(remoteUrl, 'GET', '/api/data');
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          contents: [{
+            uri: 'kanban://board',
+            mimeType: 'application/json',
+            text: JSON.stringify(remoteBoard, null, 2)
+          }]
+        }
+      };
+    } catch (err) {
+      // Fallback to local disk
+    }
+  }
+
+  return handleMessage(message);
+}
+
+// Stdio JSON-RPC Stream (only when executed directly as an MCP server, never when required by server.js)
+if (require.main === module) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: false
+  });
+
+  rl.on('line', async (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    try {
+      const msg = JSON.parse(trimmed);
+      const resp = await handleMessageAsync(msg);
+      if (resp) {
+        process.stdout.write(JSON.stringify(resp) + '\n');
+      }
+    } catch (err) {
+      process.stdout.write(JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32700, message: "Parse error: " + err.message }
+      }) + '\n');
+    }
+  });
+}
 
 // Also export helper for internal server use
 module.exports = {
