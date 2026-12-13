@@ -1,0 +1,13 @@
+.git
+.github
+Notes-LLM
+data
+build
+docs
+Sunveil.exe
+*.cmd
+*.bat
+*.md
+!README.md
+scratch_*.js
+sunveil_kanban_export.json

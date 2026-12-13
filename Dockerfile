@@ -4,6 +4,10 @@
 # Ultra-lightweight, hardened Alpine Node.js image (Zero binary executables)
 FROM node:20-alpine
 
+LABEL org.opencontainers.image.source="https://github.com/HeyTaxx/Sunveil-Interactive-Kanban" \
+      org.opencontainers.image.description="Self-hostable Kanban board with per-card infinite Mindmap, Whiteboard, real-time collaboration, and MCP server." \
+      org.opencontainers.image.licenses="MIT"
+
 # Security: Non-root user setup
 WORKDIR /app
 
