@@ -1201,7 +1201,7 @@ const server = http.createServer(async (req, res) => {
     const cfg = readJSONSafe(INTEGRATIONS_FILE, {
       discordWebhook: '',
       discordEnabled: false,
-      giteaUrl: 'http://192.168.0.22:3000',
+      giteaUrl: '',
       giteaToken: '',
       giteaRepo: ''
     });

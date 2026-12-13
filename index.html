@@ -790,7 +790,7 @@
   "mcpServers": {
     "sunveil-kanban": {
       "command": "node",
-      "args": ["c:/Users/Admin/Documents/Sunveil Interactive Kanban/mcp-server.js"]
+      "args": ["/path/to/Sunveil-Interactive-Kanban/mcp-server.js"]
     }
   }
 }</pre>
@@ -813,7 +813,7 @@
     "sunveil-kanban": {
       "command": "node",
       "args": [
-        "c:/Users/Admin/Documents/Sunveil Interactive Kanban/mcp-server.js"
+        "/path/to/Sunveil-Interactive-Kanban/mcp-server.js"
       ]
     }
   }
@@ -1496,9 +1496,9 @@
           </div>
           <div class="admin-card" style="margin-top:12px;">
             <h4>Gitea Issue Sync (Local or Self-Hosted)</h4>
-            <p class="muted-small">Import open issues from your Gitea instance (e.g. http://192.168.0.22:3000) directly into the active board.</p>
+            <p class="muted-small">Import open issues from your Gitea instance (e.g. https://gitea.example.com) directly into the active board.</p>
             <div class="drawer-meta-grid" style="margin-top:8px;">
-              <input type="url" id="int-gitea-url" class="form-input" placeholder="http://192.168.0.22:3000">
+              <input type="url" id="int-gitea-url" class="form-input" placeholder="https://gitea.example.com">
               <input type="text" id="int-gitea-repo" class="form-input" placeholder="owner/repo">
               <input type="password" id="int-gitea-token" class="form-input" placeholder="Gitea Access Token (optional)">
             </div>

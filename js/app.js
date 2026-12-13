@@ -319,7 +319,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const isRemote = origin && /^https?:\/\//i.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(origin);
       const serverEntry = {
         command: 'node',
-        args: ['c:/Users/Admin/Documents/Sunveil Interactive Kanban/mcp-server.js']
+        args: ['/path/to/Sunveil-Interactive-Kanban/mcp-server.js']
       };
       if (isRemote) {
         serverEntry.env = { SUNVEIL_SERVER_URL: origin };
@@ -523,7 +523,7 @@ document.addEventListener('DOMContentLoaded', () => {
       alert(window.i18n ? window.i18n.t('install_desktop_alert') :
         '🚀 Windows Desktop & Remote Server Mode:\n\n' +
         '1. Run "Sunveil.exe" or "Start-Kanban.cmd" for instant local desktop mode.\n' +
-        '2. To connect Sunveil.exe directly to your self-hosted server, put your server URL (e.g. http://192.168.0.21:40293) into data/remote_server.txt.\n' +
+        '2. To connect Sunveil.exe directly to your self-hosted server, put your server URL (e.g. http://YOUR-SERVER-IP:40293) into data/remote_server.txt.\n' +
         '3. Or run "Start-Server.cmd" / "docker compose up -d" to host 24/7 for your whole team!'
       );
     });

@@ -867,7 +867,7 @@ class SunveilFeatures {
       const gTok = document.getElementById('int-gitea-token');
       if (dUrl) dUrl.value = cfg.discordWebhook || '';
       if (dEn) dEn.checked = !!cfg.discordEnabled;
-      if (gUrl) gUrl.value = cfg.giteaUrl || 'http://192.168.0.22:3000';
+      if (gUrl) gUrl.value = cfg.giteaUrl || '';
       if (gRepo) gRepo.value = cfg.giteaRepo || '';
       if (gTok) gTok.value = cfg.giteaToken || '';
     } catch (e) {}

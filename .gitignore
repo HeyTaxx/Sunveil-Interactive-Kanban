@@ -3,15 +3,24 @@ Thumbs.db
 desktop.ini
 .DS_Store
 
+# Environment & Secrets
+.env
+.env.local
+
+# AI / Internal Notes
+Notes-LLM/
+
+# Runtime User Data, Personal Boards, Backups, Logs & Local Config
+data/
+sunveil_kanban_export.json
+scratch_*.js
+
 # Temporary & Swap Files
 *.tmp
 *.temp
 *.bak
 *.swp
-
-# Local Browser User Profile & Sessions
-data/profile/
-data/webview2_profile/
+*.log
 
 # Compiled Binaries & Build Artifacts
 *.exe

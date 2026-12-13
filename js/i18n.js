@@ -277,7 +277,7 @@ const translations = {
     hint_eraser: "Fahre über Zeichnungen, Formen oder Blasen, um sie zu löschen",
     hint_laser: "🔴 Laserpointer aktiv — Spur verblasst automatisch & ist im Live Share sichtbar",
     hint_bubble: "Klicke auf die Fläche, um neue Mindmap-Blasen zu platzieren",
-    install_desktop_alert: "🚀 Windows Desktop & Remote Server Modus:\n\n1. Starte 'Sunveil.exe' oder 'Start-Kanban.cmd' für den lokalen Desktop-Modus.\n2. Um Sunveil.exe direkt mit deinem Server zu verbinden, trage die Server-URL (z. B. http://192.168.0.21:40293) in data/remote_server.txt ein.\n3. Oder starte 'Start-Server.cmd' bzw. 'docker compose up -d' für 24/7 Team-Hosting!"
+    install_desktop_alert: "Windows Desktop & Remote Server Modus:\n\n1. Starte 'Sunveil.exe' oder 'Start-Kanban.cmd' für den lokalen Desktop-Modus.\n2. Um Sunveil.exe direkt mit deinem Server zu verbinden, trage die Server-URL (z. B. http://YOUR-SERVER-IP:40293) in data/remote_server.txt ein.\n3. Oder starte 'Start-Server.cmd' bzw. 'docker compose up -d' für 24/7 Team-Hosting!"
   },
 
   en: {
@@ -549,7 +549,7 @@ const translations = {
     hint_eraser: "Drag over drawings, shapes, or bubbles to erase them",
     hint_laser: "🔴 Laser pointer active — trail fades automatically & syncs via Live Share",
     hint_bubble: "Click anywhere on the canvas to place new mindmap bubbles",
-    install_desktop_alert: "🚀 Windows Desktop & Remote Server Mode:\n\n1. Run 'Sunveil.exe' or 'Start-Kanban.cmd' for instant local desktop mode.\n2. To connect Sunveil.exe directly to your self-hosted server, put your server URL (e.g. http://192.168.0.21:40293) into data/remote_server.txt.\n3. Or run 'Start-Server.cmd' / 'docker compose up -d' to host 24/7 for your whole team!"
+    install_desktop_alert: "Windows Desktop & Remote Server Mode:\n\n1. Run 'Sunveil.exe' or 'Start-Kanban.cmd' for instant local desktop mode.\n2. To connect Sunveil.exe directly to your self-hosted server, put your server URL (e.g. http://YOUR-SERVER-IP:40293) into data/remote_server.txt.\n3. Or run 'Start-Server.cmd' / 'docker compose up -d' to host 24/7 for your whole team!"
   },
 
   es: {
