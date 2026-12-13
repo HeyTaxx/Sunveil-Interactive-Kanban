@@ -253,15 +253,10 @@ namespace Sunveil.Host
             {
                 try
                 {
-                    var uri = new Uri(url);
-                    int port = uri.IsDefaultPort ? (uri.Scheme == "https" ? 443 : 80) : uri.Port;
-                    using var tcp = new TcpClient();
-                    var connectTask = tcp.ConnectAsync(uri.Host, port);
-                    var timeoutTask = Task.Delay(timeoutMs);
-                    if (await Task.WhenAny(connectTask, timeoutTask) == connectTask && tcp.Connected)
-                    {
-                        return true;
-                    }
+                    using var http = new HttpClient { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
+                    string pingUrl = url.TrimEnd('/') + "/api/ping";
+                    using var resp = await http.GetAsync(pingUrl, HttpCompletionOption.ResponseHeadersRead);
+                    return (int)resp.StatusCode >= 200 && (int)resp.StatusCode < 500;
                 }
                 catch { }
                 return false;
