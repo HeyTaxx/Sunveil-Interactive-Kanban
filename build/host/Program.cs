@@ -206,17 +206,22 @@ namespace Sunveil.Host
                         }
                     };
 
-                    // If configured to connect to remote server, navigate immediately
+                    // If configured to connect to remote server, verify reachability first (fast 1.5s check)
+                    // so an offline server never leaves the user stuck on a blank screen.
                     if (!string.IsNullOrEmpty(_remoteServerUrl))
                     {
-                        string remoteUrl = _remoteServerUrl.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-                            ? _remoteServerUrl
-                            : $"{_remoteServerUrl}/index.html";
-                        _webView.CoreWebView2.Navigate(remoteUrl);
-                        return;
+                        bool remoteReachable = await IsRemoteReachableAsync(_remoteServerUrl, 1500);
+                        if (remoteReachable)
+                        {
+                            string remoteUrl = _remoteServerUrl.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
+                                ? _remoteServerUrl
+                                : $"{_remoteServerUrl}/index.html";
+                            _webView.CoreWebView2.Navigate(remoteUrl);
+                            return;
+                        }
                     }
 
-                    // Otherwise check / start local server concurrently
+                    // Otherwise (or if remote server is offline) start local server immediately
                     bool serverReady = await Task.Run(() => EnsureServerRunningAsync());
                     if (!serverReady)
                     {
@@ -242,6 +247,24 @@ namespace Sunveil.Host
                         MessageBoxIcon.Error
                     );
                 }
+            }
+
+            private static async Task<bool> IsRemoteReachableAsync(string url, int timeoutMs = 1500)
+            {
+                try
+                {
+                    var uri = new Uri(url);
+                    int port = uri.IsDefaultPort ? (uri.Scheme == "https" ? 443 : 80) : uri.Port;
+                    using var tcp = new TcpClient();
+                    var connectTask = tcp.ConnectAsync(uri.Host, port);
+                    var timeoutTask = Task.Delay(timeoutMs);
+                    if (await Task.WhenAny(connectTask, timeoutTask) == connectTask && tcp.Connected)
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+                return false;
             }
 
             private static async Task<bool> IsPortOpenAsync(int port, int timeoutMs = 40)
