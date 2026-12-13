@@ -4799,3 +4799,10 @@ body.theme-light .view-tab.active {
   background: #ffffff;
   color: #111827;
 }
+
+/* 12. Offline-First Queued Status Pill */
+#save-status.is-offline {
+  border-color: rgba(249, 115, 22, 0.45);
+  background: rgba(249, 115, 22, 0.12);
+  color: #fdba74;
+}

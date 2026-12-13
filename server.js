@@ -1893,8 +1893,9 @@ function startServer(portToTry) {
     console.log(`  🤖 MCP Endpoint:    http://127.0.0.1:${port}/api/mcp`);
     console.log(`=======================================================`);
 
-    // Auto-Shutdown Watchdog: ONLY active in desktop mode when no windows/sessions are open
+    // Auto-Shutdown Watchdog & Offline-Fallback Remote Reconnect Sync (desktop mode only)
     if (!isServerMode) {
+      startRemoteOfflineSync();
       setInterval(() => {
         if (liveClients.size > 0) {
           lastHeartbeat = Date.now();
@@ -1910,6 +1911,139 @@ function startServer(portToTry) {
       console.log('🛡️ Watchdog: Server mode active. Server running permanently 24/7.');
     }
   });
+}
+
+// --------------------------------------------------------------------------
+// Offline-Fallback 2-Way Sync (Desktop Local Mode <-> Configured Remote Server)
+// When Sunveil.exe falls back to local mode because data/remote_server.txt was
+// unreachable, this watcher automatically merges local edits back to the remote
+// server as soon as connectivity returns.
+// --------------------------------------------------------------------------
+function mergeArraysById(localArr = [], remoteArr = [], keyField = 'id') {
+  const map = new Map();
+  for (const item of (Array.isArray(remoteArr) ? remoteArr : [])) {
+    if (item && item[keyField] !== undefined) map.set(item[keyField], item);
+  }
+  for (const item of (Array.isArray(localArr) ? localArr : [])) {
+    if (!item || item[keyField] === undefined) continue;
+    const ex = map.get(item[keyField]);
+    if (!ex || (item.updatedAt || 0) >= (ex.updatedAt || 0)) map.set(item[keyField], item);
+  }
+  return Array.from(map.values());
+}
+
+function mergeBoardsForSync(localBoard, remoteBoard) {
+  const cols = mergeArraysById(localBoard.columns, remoteBoard.columns, 'id');
+  const cardMap = new Map();
+  for (const rc of (Array.isArray(remoteBoard.cards) ? remoteBoard.cards : [])) {
+    cardMap.set(rc.id, JSON.parse(JSON.stringify(rc)));
+  }
+  for (const lc of (Array.isArray(localBoard.cards) ? localBoard.cards : [])) {
+    const rc = cardMap.get(lc.id);
+    if (!rc) {
+      cardMap.set(lc.id, JSON.parse(JSON.stringify(lc)));
+    } else {
+      const base = (lc.updatedAt || 0) >= (rc.updatedAt || 0)
+        ? JSON.parse(JSON.stringify(lc))
+        : JSON.parse(JSON.stringify(rc));
+      const lmm = lc.mindmap || { nodes: [], connections: [], drawings: [] };
+      const rmm = rc.mindmap || { nodes: [], connections: [], drawings: [] };
+      base.mindmap = {
+        nodes: mergeArraysById(lmm.nodes, rmm.nodes, 'id'),
+        connections: mergeArraysById(lmm.connections, rmm.connections, 'id'),
+        drawings: mergeArraysById(lmm.drawings, rmm.drawings, 'id')
+      };
+      if (lc.checklist || rc.checklist) base.checklist = mergeArraysById(lc.checklist, rc.checklist, 'id');
+      if (lc.comments || rc.comments) base.comments = mergeArraysById(lc.comments, rc.comments, 'id');
+      if (lc.tags || rc.tags) base.tags = mergeArraysById(lc.tags, rc.tags, 'name');
+      cardMap.set(lc.id, base);
+    }
+  }
+  return {
+    ...remoteBoard,
+    ...localBoard,
+    columns: cols,
+    cards: Array.from(cardMap.values()),
+    activityLog: mergeArraysById(localBoard.activityLog, remoteBoard.activityLog, 'id')
+      .sort((a, b) => (b.time || 0) - (a.time || 0))
+      .slice(0, 100),
+    updatedAt: Date.now()
+  };
+}
+
+function remoteJsonRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs = 2500) {
+  return new Promise((resolve, reject) => {
+    try {
+      const fullUrl = new URL(urlPath, baseUrl.endsWith('/') ? baseUrl : baseUrl + '/');
+      const mod = fullUrl.protocol === 'https:' ? https : http;
+      const payload = bodyObj ? JSON.stringify(bodyObj) : null;
+      const headers = { 'Accept': 'application/json' };
+      if (payload) {
+        headers['Content-Type'] = 'application/json';
+        headers['Content-Length'] = Buffer.byteLength(payload);
+      }
+      const req = mod.request({
+        hostname: fullUrl.hostname,
+        port: fullUrl.port || (fullUrl.protocol === 'https:' ? 443 : 80),
+        path: fullUrl.pathname + fullUrl.search,
+        method,
+        headers,
+        timeout: timeoutMs
+      }, (res) => {
+        let data = '';
+        res.on('data', c => { data += c; });
+        res.on('end', () => {
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            try { resolve(JSON.parse(data)); } catch (e) { resolve({ ok: true }); }
+          } else {
+            reject(new Error(`HTTP ${res.statusCode}`));
+          }
+        });
+      });
+      req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
+      req.on('error', reject);
+      if (payload) req.write(payload);
+      req.end();
+    } catch (err) { reject(err); }
+  });
+}
+
+function startRemoteOfflineSync() {
+  const remoteFile = path.join(DATA_DIR, 'remote_server.txt');
+  let lastSyncedMtime = 0;
+  let syncInFlight = false;
+
+  setInterval(async () => {
+    if (syncInFlight || !fs.existsSync(remoteFile)) return;
+    let remoteUrl = '';
+    try { remoteUrl = fs.readFileSync(remoteFile, 'utf8').trim().replace(/\/+$/, ''); } catch (e) { return; }
+    if (!/^https?:\/\//i.test(remoteUrl)) return;
+
+    const mainFile = path.join(BOARDS_DIR, 'main.json');
+    if (!fs.existsSync(mainFile)) return;
+    const localMtime = fs.statSync(mainFile).mtimeMs;
+    if (localMtime <= lastSyncedMtime) return;
+
+    syncInFlight = true;
+    try {
+      await remoteJsonRequest(remoteUrl, 'GET', '/api/ping', null, 1800);
+      const remoteBoard = await remoteJsonRequest(remoteUrl, 'GET', '/api/data?boardId=main', null, 4000);
+      const localBoard = JSON.parse(fs.readFileSync(mainFile, 'utf8'));
+      const merged = mergeBoardsForSync(
+        localBoard,
+        (remoteBoard && Array.isArray(remoteBoard.cards)) ? remoteBoard : { columns: [], cards: [] }
+      );
+      await remoteJsonRequest(remoteUrl, 'POST', '/api/data?boardId=main', merged, 5000);
+      fs.writeFileSync(mainFile, JSON.stringify(merged, null, 2), 'utf8');
+      lastSyncedMtime = fs.statSync(mainFile).mtimeMs;
+      broadcastLiveEvent({ type: 'board_update', senderId: 'remote-sync', boardId: 'main', data: merged }, null, 'main');
+      console.log(`🔄 Offline-Fallback synced & merged with ${remoteUrl} (${merged.cards.length} cards)`);
+    } catch (e) {
+      // Remote still offline — silently retry on next tick
+    } finally {
+      syncInFlight = false;
+    }
+  }, 10000);
 }
 
 server.on('error', (err) => {

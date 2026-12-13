@@ -15,12 +15,17 @@ class DataStore {
 
     this.lastLoadedVersion = 0;
     this.isSyncing = false;
+    this.isReconciling = false;
+    this.offlinePendingSync = this.loadOfflinePendingFlag();
+    this.offlineDeletedCards = this.loadOfflineTombstones('cards');
+    this.offlineDeletedCols = this.loadOfflineTombstones('cols');
 
     // Load from disk API if running via native executable/server
     this.syncFromDisk();
 
-    // Start background sync for external/MCP changes
+    // Start background sync for external/MCP changes & offline reconnect reconciliation
     this.startLiveSync();
+    this.startOfflineReconnectWatcher();
 
     // Listen for URL changes via history navigation
     window.addEventListener('popstate', () => {
@@ -59,6 +64,13 @@ class DataStore {
       if (res.ok) {
         const diskData = await res.json();
         if (diskData && Array.isArray(diskData.columns) && Array.isArray(diskData.cards)) {
+          // If we have unsynced offline edits, smart-merge instead of overwriting local work!
+          if (this.offlinePendingSync) {
+            this.isSyncing = false;
+            await this.reconcileAndSync(diskData);
+            return;
+          }
+
           this.data = diskData;
           this.saveToStorage();
           this.notifyListeners();
@@ -326,9 +338,17 @@ class DataStore {
   }
 
   async saveToDisk() {
+    // If we already have queued offline changes, reconcile with server first instead of blind overwrite
+    if (this.offlinePendingSync) {
+      await this.reconcileAndSync();
+      return;
+    }
+
     try {
       // Compact JSON cuts serialization CPU & network payload size by ~35%
       const jsonString = JSON.stringify(this.data);
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
       const res = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, {
         method: 'POST',
         headers: {
@@ -337,18 +357,233 @@ class DataStore {
           'x-board-id': this.activeBoardId
         },
         body: jsonString,
-        keepalive: true
+        keepalive: true,
+        signal: ctrl ? ctrl.signal : undefined
       });
+      if (timer) clearTimeout(timer);
       if (res.ok) {
         const resJson = await res.json();
         if (resJson && resJson.version) {
           this.lastLoadedVersion = resJson.version;
         }
+        this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved') : 'Saved');
+      } else {
+        throw new Error(`HTTP ${res.status}`);
       }
-      this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved') : 'Saved');
     } catch (e) {
-      // In standalone browser mode
-      this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved_local') : 'Saved (Local)');
+      // Server unreachable / offline -> queue local changes for automatic 2-way merge on reconnect
+      this.setOfflinePending(true);
+      this.updateStatusIndicator('Offline (Queued)', 'offline');
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Offline-First Queue, Reconnect Watcher & Smart 2-Way Merge Sync
+  // --------------------------------------------------------------------------
+  getOfflineKey(suffix) {
+    return `sunveil_offline_${suffix}_${this.activeBoardId}`;
+  }
+
+  loadOfflinePendingFlag() {
+    try { return localStorage.getItem(this.getOfflineKey('pending')) === '1'; } catch (e) { return false; }
+  }
+
+  setOfflinePending(val) {
+    this.offlinePendingSync = !!val;
+    try {
+      if (val) localStorage.setItem(this.getOfflineKey('pending'), '1');
+      else localStorage.removeItem(this.getOfflineKey('pending'));
+    } catch (e) {}
+  }
+
+  loadOfflineTombstones(kind) {
+    try {
+      const raw = localStorage.getItem(this.getOfflineKey(`del_${kind}`));
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) { return {}; }
+  }
+
+  saveOfflineTombstones(kind, map) {
+    try {
+      if (Object.keys(map).length > 0) {
+        localStorage.setItem(this.getOfflineKey(`del_${kind}`), JSON.stringify(map));
+      } else {
+        localStorage.removeItem(this.getOfflineKey(`del_${kind}`));
+      }
+    } catch (e) {}
+  }
+
+  startOfflineReconnectWatcher() {
+    window.addEventListener('online', () => {
+      if (this.offlinePendingSync) this.reconcileAndSync();
+    });
+    window.addEventListener('offline', () => {
+      this.updateStatusIndicator('Offline (Local)', 'offline');
+    });
+    setInterval(() => {
+      if (!this.offlinePendingSync || this.isReconciling) return;
+      this.reconcileAndSync();
+    }, 5000);
+  }
+
+  mergeById(localArr = [], remoteArr = [], keyField = 'id') {
+    const map = new Map();
+    for (const item of (Array.isArray(remoteArr) ? remoteArr : [])) {
+      if (item && item[keyField] !== undefined) map.set(item[keyField], item);
+    }
+    for (const item of (Array.isArray(localArr) ? localArr : [])) {
+      if (!item || item[keyField] === undefined) continue;
+      const existing = map.get(item[keyField]);
+      if (!existing || (item.updatedAt || 0) >= (existing.updatedAt || 0)) {
+        map.set(item[keyField], item);
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  mergeBoardData(localBoard, remoteBoard, deletedCards = {}, deletedCols = {}) {
+    const localCols = Array.isArray(localBoard.columns) ? localBoard.columns : [];
+    const remoteCols = Array.isArray(remoteBoard.columns) ? remoteBoard.columns : [];
+    const colMap = new Map();
+    for (const c of remoteCols) {
+      if (deletedCols[c.id] && (c.updatedAt || 0) <= deletedCols[c.id]) continue;
+      colMap.set(c.id, { ...c });
+    }
+    for (const c of localCols) {
+      if (deletedCols[c.id]) continue;
+      const ex = colMap.get(c.id);
+      if (!ex || (c.updatedAt || 0) >= (ex.updatedAt || 0)) {
+        colMap.set(c.id, { ...c });
+      }
+    }
+
+    const localCards = Array.isArray(localBoard.cards) ? localBoard.cards : [];
+    const remoteCards = Array.isArray(remoteBoard.cards) ? remoteBoard.cards : [];
+    const cardMap = new Map();
+    for (const c of remoteCards) {
+      if (deletedCards[c.id] && (c.updatedAt || 0) <= deletedCards[c.id]) continue;
+      cardMap.set(c.id, JSON.parse(JSON.stringify(c)));
+    }
+    let addedFromLocal = 0;
+    for (const lc of localCards) {
+      if (deletedCards[lc.id]) continue;
+      const rc = cardMap.get(lc.id);
+      if (!rc) {
+        cardMap.set(lc.id, JSON.parse(JSON.stringify(lc)));
+        addedFromLocal++;
+      } else {
+        const localNewer = (lc.updatedAt || 0) >= (rc.updatedAt || 0);
+        const base = localNewer ? JSON.parse(JSON.stringify(lc)) : JSON.parse(JSON.stringify(rc));
+        // Union-merge mindmap nodes, connections, drawings, checklist, comments & tags so neither side loses ideas
+        const lmm = lc.mindmap || { nodes: [], connections: [], drawings: [] };
+        const rmm = rc.mindmap || { nodes: [], connections: [], drawings: [] };
+        base.mindmap = {
+          nodes: this.mergeById(lmm.nodes, rmm.nodes, 'id'),
+          connections: this.mergeById(lmm.connections, rmm.connections, 'id'),
+          drawings: this.mergeById(lmm.drawings, rmm.drawings, 'id')
+        };
+        if (lc.checklist || rc.checklist) {
+          base.checklist = this.mergeById(lc.checklist, rc.checklist, 'id');
+        }
+        if (lc.comments || rc.comments) {
+          base.comments = this.mergeById(lc.comments, rc.comments, 'id');
+        }
+        if (lc.tags || rc.tags) {
+          base.tags = this.mergeById(lc.tags, rc.tags, 'name');
+        }
+        cardMap.set(lc.id, base);
+      }
+    }
+
+    const mergedActivity = this.mergeById(localBoard.activityLog || [], remoteBoard.activityLog || [], 'id')
+      .sort((a, b) => (b.time || 0) - (a.time || 0))
+      .slice(0, 100);
+
+    return {
+      merged: {
+        ...remoteBoard,
+        ...localBoard,
+        title: (localBoard.updatedAt || 0) >= (remoteBoard.updatedAt || 0)
+          ? (localBoard.title || remoteBoard.title)
+          : (remoteBoard.title || localBoard.title),
+        columns: Array.from(colMap.values()),
+        cards: Array.from(cardMap.values()),
+        activityLog: mergedActivity,
+        updatedAt: Date.now()
+      },
+      addedFromLocal
+    };
+  }
+
+  async reconcileAndSync(prefetchedRemote = null) {
+    if (this.isReconciling) return false;
+    this.isReconciling = true;
+    try {
+      let remoteData = prefetchedRemote;
+      if (!remoteData) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
+        const ping = await fetch('/api/ping', { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
+        if (timer) clearTimeout(timer);
+        if (!ping.ok) return false;
+
+        const rRes = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
+        if (!rRes.ok) return false;
+        remoteData = await rRes.json();
+      }
+
+      this.updateStatusIndicator('Syncing...', 'saving');
+      const { merged, addedFromLocal } = this.mergeBoardData(
+        this.data,
+        remoteData && Array.isArray(remoteData.cards) ? remoteData : { columns: [], cards: [] },
+        this.offlineDeletedCards,
+        this.offlineDeletedCols
+      );
+
+      const postRes = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-client-id': (window.liveShare && window.liveShare.clientId) ? window.liveShare.clientId : '',
+          'x-board-id': this.activeBoardId
+        },
+        body: JSON.stringify(merged)
+      });
+      if (!postRes.ok) throw new Error(`Sync POST failed: ${postRes.status}`);
+
+      const postJson = await postRes.json();
+      if (postJson && postJson.version) this.lastLoadedVersion = postJson.version;
+
+      this.data = merged;
+      this.setOfflinePending(false);
+      this.offlineDeletedCards = {};
+      this.offlineDeletedCols = {};
+      this.saveOfflineTombstones('cards', {});
+      this.saveOfflineTombstones('cols', {});
+      this.saveToStorage();
+      this.notifyListeners();
+
+      if (window.kanbanApp) window.kanbanApp.render();
+      if (window.tabsManager && window.tabsManager.activeTabId !== 'kanban-main' && window.mindmapApp) {
+        window.mindmapApp.loadCard(window.tabsManager.activeTabId);
+      }
+
+      this.updateStatusIndicator('Synced', 'saved');
+      const toast = document.getElementById('toast-notification');
+      const msgEl = document.getElementById('toast-message');
+      if (toast && msgEl) {
+        msgEl.textContent = addedFromLocal > 0
+          ? `Back online — synced ${addedFromLocal} offline card(s) with server`
+          : 'Back online — offline changes merged & synced';
+        toast.classList.add('visible');
+        setTimeout(() => toast.classList.remove('visible'), 3200);
+      }
+      return true;
+    } catch (e) {
+      this.updateStatusIndicator('Offline (Queued)', 'offline');
+      return false;
+    } finally {
+      this.isReconciling = false;
     }
   }
 
@@ -465,17 +700,25 @@ class DataStore {
     return false;
   }
 
-  updateStatusIndicator(text) {
+  updateStatusIndicator(text, mode = '') {
     const statusText = document.querySelector('#save-status .status-text');
     const statusDot = document.querySelector('#save-status .status-dot');
+    const statusPill = document.getElementById('save-status');
     if (statusText && statusDot) {
       statusText.textContent = text;
-      if (text.toLowerCase().includes('sav') || text.toLowerCase().includes('speicher')) {
-        statusDot.style.background = '#f59e0b';
-        statusDot.style.boxShadow = '0 0 6px #f59e0b';
+      const lower = (text || '').toLowerCase();
+      if (mode === 'offline' || lower.includes('offline')) {
+        statusDot.style.background = '#f97316';
+        statusDot.style.boxShadow = 'none';
+        if (statusPill) statusPill.classList.add('is-offline');
+      } else if (mode === 'saving' || lower.includes('sav') || lower.includes('speicher') || lower.includes('syncing')) {
+        statusDot.style.background = '#eab308';
+        statusDot.style.boxShadow = 'none';
+        if (statusPill) statusPill.classList.remove('is-offline');
       } else {
-        statusDot.style.background = '#10b981';
-        statusDot.style.boxShadow = '0 0 6px #10b981';
+        statusDot.style.background = '#22c55e';
+        statusDot.style.boxShadow = 'none';
+        if (statusPill) statusPill.classList.remove('is-offline');
       }
     }
   }
@@ -506,7 +749,8 @@ class DataStore {
     const newCol = {
       id: 'col-' + Date.now(),
       title: title || 'Neue Spalte',
-      color: color
+      color: color,
+      updatedAt: Date.now()
     };
     this.data.columns.push(newCol);
     this.save();
@@ -517,11 +761,14 @@ class DataStore {
     const col = this.data.columns.find(c => c.id === colId);
     if (col) {
       col.title = newTitle;
+      col.updatedAt = Date.now();
       this.save();
     }
   }
 
   deleteColumn(colId) {
+    this.offlineDeletedCols[colId] = Date.now();
+    this.saveOfflineTombstones('cols', this.offlineDeletedCols);
     this.data.cards = this.data.cards.filter(c => c.columnId !== colId);
     this.data.columns = this.data.columns.filter(c => c.id !== colId);
     this.save();
@@ -548,6 +795,8 @@ class DataStore {
       columnId: columnId,
       title: cardTitle,
       order: this.getCardsInColumn(columnId).length,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
       tags: [],
       mindmap: {
         nodes: [
@@ -588,7 +837,7 @@ class DataStore {
   updateCardMeta(cardId, patch) {
     const card = this.getCard(cardId);
     if (!card) return;
-    Object.assign(card, patch);
+    Object.assign(card, patch, { updatedAt: Date.now() });
     this.save();
   }
 
@@ -650,6 +899,7 @@ class DataStore {
     const card = this.getCard(cardId);
     if (card) {
       card.title = newTitle;
+      card.updatedAt = Date.now();
       if (card.mindmap && card.mindmap.nodes) {
         const center = card.mindmap.nodes.find(n => n.id === 'center-root' || n.isCenter);
         if (center) {
@@ -666,6 +916,7 @@ class DataStore {
 
     const oldColumnId = card.columnId;
     card.columnId = targetColumnId;
+    card.updatedAt = Date.now();
 
     const cardsInDest = this.getCardsInColumn(targetColumnId).filter(c => c.id !== cardId);
     if (newIndex < 0) newIndex = 0;
@@ -694,6 +945,8 @@ class DataStore {
   }
 
   deleteCard(cardId) {
+    this.offlineDeletedCards[cardId] = Date.now();
+    this.saveOfflineTombstones('cards', this.offlineDeletedCards);
     this.data.cards = this.data.cards.filter(c => c.id !== cardId);
     this.save();
   }
@@ -703,6 +956,7 @@ class DataStore {
     const card = this.getCard(cardId);
     if (card) {
       card.mindmap = mindmapData;
+      card.updatedAt = Date.now();
       this.save();
     }
   }
