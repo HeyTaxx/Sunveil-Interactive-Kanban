@@ -14,6 +14,7 @@ class DataStore {
     this.isSaving = false;
 
     this.lastLoadedVersion = 0;
+    this.lastLocalSaveAt = 0;
     this.isSyncing = false;
     this.isReconciling = false;
     this.offlinePendingSync = this.loadOfflinePendingFlag();
@@ -134,13 +135,14 @@ class DataStore {
   }
 
   async checkDiskVersion() {
-    // Skip if actively typing or saving
-    if (this.isSaving || this.saveDebounceTimer || this.isSyncing) return;
+    // Skip if actively typing, saving, reconciling, or within 2.5s of our own save
+    if (this.isSaving || this.saveDebounceTimer || this.isSyncing || this.isReconciling) return;
+    if (Date.now() - (this.lastLocalSaveAt || 0) < 2500) return;
     try {
       const res = await fetch(`/api/version?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
       if (res.ok) {
         const { version } = await res.json();
-        if (version && this.lastLoadedVersion && version > this.lastLoadedVersion) {
+        if (version && this.lastLoadedVersion && version > this.lastLoadedVersion + 50) {
           console.log(`🔄 Externe Änderung am Board "${this.activeBoardId}" erkannt. Lade neu...`);
           await this.syncFromDisk(true);
         } else if (version && !this.lastLoadedVersion) {
@@ -327,11 +329,16 @@ class DataStore {
     this.updateStatusIndicator(text);
     clearTimeout(this.saveDebounceTimer);
     this.saveDebounceTimer = setTimeout(() => {
+      this.saveDebounceTimer = null;
       this.saveImmediate();
     }, 250);
   }
 
   saveImmediate() {
+    if (this.saveDebounceTimer) {
+      clearTimeout(this.saveDebounceTimer);
+      this.saveDebounceTimer = null;
+    }
     this.saveToStorage();
     this.saveToDisk();
     this.notifyListeners();
@@ -344,17 +351,20 @@ class DataStore {
       return;
     }
 
+    const savingBoardId = this.activeBoardId;
+    this.isSaving = true;
+    this.lastLocalSaveAt = Date.now();
     try {
       // Compact JSON cuts serialization CPU & network payload size by ~35%
       const jsonString = JSON.stringify(this.data);
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
-      const res = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, {
+      const res = await fetch(`/api/data?boardId=${encodeURIComponent(savingBoardId)}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-client-id': (window.liveShare && window.liveShare.clientId) ? window.liveShare.clientId : '',
-          'x-board-id': this.activeBoardId
+          'x-board-id': savingBoardId
         },
         body: jsonString,
         keepalive: true,
@@ -363,9 +373,10 @@ class DataStore {
       if (timer) clearTimeout(timer);
       if (res.ok) {
         const resJson = await res.json();
-        if (resJson && resJson.version) {
+        if (resJson && resJson.version && savingBoardId === this.activeBoardId) {
           this.lastLoadedVersion = resJson.version;
         }
+        this.lastLocalSaveAt = Date.now();
         this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved') : 'Saved');
       } else {
         throw new Error(`HTTP ${res.status}`);
@@ -374,6 +385,8 @@ class DataStore {
       // Server unreachable / offline -> queue local changes for automatic 2-way merge on reconnect
       this.setOfflinePending(true);
       this.updateStatusIndicator('Offline (Queued)', 'offline');
+    } finally {
+      this.isSaving = false;
     }
   }
 
@@ -656,22 +669,34 @@ class DataStore {
       window.history.pushState({ board: this.activeBoardId }, '', url.toString());
     }
 
-    // 4. Switch tabs back to kanban main view
+    // 4. Close old board's card tabs & switch cleanly back to Kanban main view
     if (window.tabsManager) {
-      window.tabsManager.switchTab('kanban-main');
+      if (window.tabsManager.openTabs && window.tabsManager.closeTab) {
+        for (const oldCardId of Array.from(window.tabsManager.openTabs.keys())) {
+          window.tabsManager.closeTab(oldCardId);
+        }
+      }
+      if (window.tabsManager.switchToTab) {
+        window.tabsManager.switchToTab('kanban-main');
+      }
     }
 
-    // 5. Notify Live Share engine room switch
+    // 5. Reload offline sync state scoped to the newly selected board
+    this.offlinePendingSync = this.loadOfflinePendingFlag();
+    this.offlineDeletedCards = this.loadOfflineTombstones('cards');
+    this.offlineDeletedCols = this.loadOfflineTombstones('cols');
+
+    // 6. Notify Live Share engine room switch
     if (window.liveShare) {
       window.liveShare.switchBoard(this.activeBoardId);
     }
 
-    // 6. Load data from disk/localStorage
+    // 7. Load data from disk/localStorage
     this.lastLoadedVersion = 0;
     this.data = this.loadFromStorage() || this.createDefaultDataset();
     await this.syncFromDisk(false);
 
-    // 7. Update UI elements
+    // 8. Update UI elements
     if (window.kanbanApp) {
       window.kanbanApp.render();
     }

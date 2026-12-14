@@ -515,11 +515,23 @@ function broadcastPresence(boardId = null) {
   }
 }
 
-function broadcastToOthersInBoard(senderId, boardId, eventType, data) {
+function broadcastToOthersInBoard(senderId, boardId, eventType, data, extra = {}) {
   const targetBoard = sanitizeBoardId(boardId);
-  const msg = `data: ${JSON.stringify({ type: eventType, boardId: targetBoard, senderId, data })}\n\n`;
+  const msg = `data: ${JSON.stringify({ type: eventType, boardId: targetBoard, senderId, data, ...extra })}\n\n`;
   for (const [id, client] of liveClients.entries()) {
     if (id !== senderId && client.boardId === targetBoard) {
+      try {
+        client.res.write(msg);
+      } catch (e) {}
+    }
+  }
+}
+
+function broadcastLiveEvent(payload, excludeClientId = null, boardId = 'main') {
+  const targetBoard = sanitizeBoardId(boardId || (payload && payload.boardId) || 'main');
+  const msg = `data: ${JSON.stringify({ ...payload, boardId: targetBoard })}\n\n`;
+  for (const [id, client] of liveClients.entries()) {
+    if ((!excludeClientId || id !== excludeClientId) && client.boardId === targetBoard) {
       try {
         client.res.write(msg);
       } catch (e) {}
@@ -1402,12 +1414,19 @@ const server = http.createServer(async (req, res) => {
         saveBoardsIndex(index);
       }
 
-      // Broadcast board update strictly to collaborators in this board room
+      // Broadcast board update strictly to collaborators in this board room (with exact server mtime version)
       const senderId = req.headers['x-client-id'] || '';
-      broadcastToOthersInBoard(senderId, boardId, 'board_update', parsedData);
+      const newVersion = getBoardMtime(boardId);
+      broadcastLiveEvent({
+        type: 'board_update',
+        senderId,
+        boardId,
+        version: newVersion,
+        data: parsedData
+      }, senderId, boardId);
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ saved: true, version: getBoardMtime(boardId), boardId }));
+      res.end(JSON.stringify({ saved: true, version: newVersion, boardId }));
     } catch (err) {
       const status = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
       res.writeHead(status, { 'Content-Type': 'application/json' });

@@ -304,10 +304,20 @@ class LiveShareEngine {
     }
 
     if (msg.type === 'board_update') {
+      // Ignore our own echoes, wrong-board messages, or updates arriving mid-local-save
+      if (msg.senderId && msg.senderId === this.clientId) return;
+      if (msg.boardId && window.store && msg.boardId !== window.store.activeBoardId) return;
+      if (window.store && (window.store.isSaving || window.store.saveDebounceTimer)) return;
+
       const incomingBoard = msg.data;
       if (incomingBoard && Array.isArray(incomingBoard.columns) && Array.isArray(incomingBoard.cards)) {
-        // Update store memory without triggering redundant broadcast
+        // Update store memory + sync version timestamp so checkDiskVersion() doesn't re-fetch & spam toast!
         window.store.data = incomingBoard;
+        if (msg.version) {
+          window.store.lastLoadedVersion = msg.version;
+        } else {
+          window.store.lastLoadedVersion = Date.now();
+        }
         window.store.saveToStorage();
 
         // Refresh views seamlessly
