@@ -43,7 +43,8 @@ class MindmapEngine {
     if (cardId) this.loadCard(cardId);
   }
 
-  loadCard(cardId) {
+  loadCard(cardId, preserveViewport = false) {
+    const isSameCard = (this.currentCardId === cardId);
     this.currentCardId = cardId;
     const card = window.store.getCard(cardId);
     if (!card) return;
@@ -106,17 +107,21 @@ class MindmapEngine {
     this.renderNodes();
     this.renderConnections();
 
-    // Center canvas view immediately AND re-verify after layout paint (handles display:none -> flex transition)
-    this.centerViewOn(centerNode.x, centerNode.y, true);
-    requestAnimationFrame(() => {
-      if (this.currentCardId === cardId) {
-        if (window.whiteboard && window.whiteboard.resizeCanvas) {
-          window.whiteboard.resizeCanvas();
+    // Center canvas view only when opening a card (never snap camera back during background sync!)
+    if (!preserveViewport || !isSameCard) {
+      this.centerViewOn(centerNode.x, centerNode.y, true);
+      requestAnimationFrame(() => {
+        if (this.currentCardId === cardId) {
+          if (window.whiteboard && window.whiteboard.resizeCanvas) {
+            window.whiteboard.resizeCanvas();
+          }
+          this.centerViewOn(centerNode.x, centerNode.y, true);
+          this.renderConnections();
         }
-        this.centerViewOn(centerNode.x, centerNode.y, true);
-        this.renderConnections();
-      }
-    });
+      });
+    } else {
+      this.applyTransformNow();
+    }
   }
 
   centerViewOn(worldX, worldY, immediate = false) {

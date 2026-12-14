@@ -94,7 +94,7 @@ class DataStore {
             const activeCardId = window.tabsManager.activeTabId.replace('card-tab-', '');
             const card = this.getCard(activeCardId);
             if (card) {
-              window.mindmapApp.loadCard(card.id);
+              window.mindmapApp.loadCard(card.id, true);
             }
           }
 
@@ -367,7 +367,6 @@ class DataStore {
           'x-board-id': savingBoardId
         },
         body: jsonString,
-        keepalive: true,
         signal: ctrl ? ctrl.signal : undefined
       });
       if (timer) clearTimeout(timer);
@@ -578,7 +577,7 @@ class DataStore {
 
       if (window.kanbanApp) window.kanbanApp.render();
       if (window.tabsManager && window.tabsManager.activeTabId !== 'kanban-main' && window.mindmapApp) {
-        window.mindmapApp.loadCard(window.tabsManager.activeTabId);
+        window.mindmapApp.loadCard(window.tabsManager.activeTabId, true);
       }
 
       this.updateStatusIndicator('Synced', 'saved');

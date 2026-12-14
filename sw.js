@@ -2,7 +2,7 @@
  * Sunveil Offline PWA Service Worker
  * Caches static shell assets for instant startup and offline resilience.
  */
-const CACHE_NAME = 'sunveil-shell-v5';
+const CACHE_NAME = 'sunveil-shell-v6';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
