@@ -406,7 +406,16 @@ function validateSession(req) {
   // If no password configured and not in server mode, everything is authenticated
   if (!isAuthRequired()) return true;
 
-  // 1. Check HTTP-only cookie
+  // 1. Check optional static MCP token header (for AI agents)
+  if (process.env.SUNVEIL_MCP_TOKEN && req.headers['x-mcp-token']) {
+    const provided = Buffer.from(String(req.headers['x-mcp-token']));
+    const expected = Buffer.from(String(process.env.SUNVEIL_MCP_TOKEN));
+    if (provided.length === expected.length && crypto.timingSafeEqual(provided, expected)) {
+      return true;
+    }
+  }
+
+  // 2. Check HTTP-only cookie
   const cookies = parseCookies(req.headers.cookie);
   let token = cookies.sunveil_session;
 
@@ -531,16 +540,26 @@ let lastHeartbeat = Date.now() + 20000; // 20s startup grace
 const MAX_PAYLOAD_BYTES = 30 * 1024 * 1024; // 30 MB max (allows large visual mindmap drawings)
 
 const ALLOWED_MCP_TOOLS = new Set([
+  'kanban_list_boards',
+  'kanban_create_board',
+  'kanban_update_board',
+  'kanban_delete_board',
   'kanban_get_board',
   'kanban_list_columns',
+  'kanban_create_column',
+  'kanban_update_column',
+  'kanban_move_column',
+  'kanban_delete_column',
   'kanban_list_cards',
   'kanban_get_card',
   'kanban_create_card',
   'kanban_update_card',
   'kanban_move_card',
   'kanban_delete_card',
-  'kanban_create_column',
-  'kanban_add_mindmap_node'
+  'kanban_add_mindmap_node',
+  'kanban_update_mindmap_node',
+  'kanban_delete_mindmap_node',
+  'kanban_connect_mindmap_nodes'
 ]);
 
 const MIME_TYPES = {
@@ -1413,15 +1432,17 @@ const server = http.createServer(async (req, res) => {
       const result = getMcp().callTool(tool, args || {});
 
       // Broadcast live board update over SSE whenever an MCP tool mutates the board
-      if (tool !== 'kanban_get_board' && tool !== 'kanban_list_columns' && tool !== 'kanban_list_cards' && tool !== 'kanban_get_card') {
+      const readOnlyTools = new Set(['kanban_list_boards', 'kanban_get_board', 'kanban_list_columns', 'kanban_list_cards', 'kanban_get_card']);
+      if (!readOnlyTools.has(tool)) {
         try {
-          const updatedBoard = getMcp().getBoardData((args && args.boardId) || 'main');
+          const targetBoardId = (args && args.boardId) || 'main';
+          const updatedBoard = getMcp().getBoardData(targetBoardId);
           broadcastLiveEvent({
             type: 'board_update',
             senderId: 'mcp-ai',
-            boardId: (args && args.boardId) || 'main',
+            boardId: targetBoardId,
             data: updatedBoard
-          }, null, (args && args.boardId) || 'main');
+          }, null, targetBoardId);
         } catch (e) {}
       }
 
