@@ -807,7 +807,10 @@ class GitHubSyncEngine {
       await this.saveConfig();
 
       // Persist to store & broadcast to Live Share collaborators
-      window.store.saveImmediate();
+      if (importedCount > 0 || updatedCount > 0) {
+        window.store.isDirty = true;
+        window.store.saveImmediate();
+      }
       if (window.kanbanApp) {
         window.kanbanApp.render();
       }

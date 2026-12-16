@@ -884,39 +884,85 @@ class SunveilFeatures {
 
   async loadBackupsList() {
     const el = document.getElementById('admin-backups-list');
-    if (!el) return;
-    try {
-      const res = await fetch('/api/backups', { cache: 'no-store' });
-      if (!res.ok) return;
-      const { backups } = await res.json();
-      if (!backups || backups.length === 0) {
-        el.innerHTML = '<div class="muted-small">No snapshots yet.</div>';
-        return;
-      }
-      el.innerHTML = backups.map(b => `
-        <div class="admin-list-row">
-          <div>
-            <strong>${this.escape(b.id)}</strong>
-            <div class="muted-small">${(b.size / 1024).toFixed(1)} KB · ${new Date(b.createdAt).toLocaleString()}</div>
-          </div>
-          <button class="btn btn-secondary" data-restore-backup="${this.escape(b.file)}">Restore</button>
-        </div>
-      `).join('');
-      el.querySelectorAll('[data-restore-backup]').forEach(btn => {
-        btn.addEventListener('click', async () => {
-          if (!confirm('Restore all boards from this snapshot? (A safety backup is created automatically)')) return;
-          const r = await fetch('/api/backups/restore', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ file: btn.dataset.restoreBackup })
-          });
-          if (r.ok) {
-            this.toast('Backup restored! Reloading...');
-            setTimeout(() => window.location.reload(), 600);
+    if (el) {
+      try {
+        const res = await fetch('/api/backups', { cache: 'no-store' });
+        if (res.ok) {
+          const { backups } = await res.json();
+          if (!backups || backups.length === 0) {
+            el.innerHTML = '<div class="muted-small">No server snapshots yet.</div>';
+          } else {
+            el.innerHTML = backups.map(b => `
+              <div class="admin-list-row">
+                <div>
+                  <strong>${this.escape(b.id)}</strong>
+                  <span class="muted-small" style="margin-left:6px; text-transform:uppercase; font-size:10px; opacity:0.85;">[${this.escape(b.label || 'auto')}]</span>
+                  <div class="muted-small">${(b.size / 1024).toFixed(1)} KB · ${new Date(b.createdAt).toLocaleString()}</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <a class="btn btn-secondary" href="/api/backups/download?file=${encodeURIComponent(b.file)}" download>JSON</a>
+                  <button class="btn btn-secondary" data-restore-backup="${this.escape(b.file)}">Restore</button>
+                </div>
+              </div>
+            `).join('');
+            el.querySelectorAll('[data-restore-backup]').forEach(btn => {
+              btn.addEventListener('click', async () => {
+                if (!confirm('Restore all boards from this snapshot? (A safety backup is created automatically)')) return;
+                const r = await fetch('/api/backups/restore', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ file: btn.dataset.restoreBackup })
+                });
+                if (r.ok) {
+                  this.toast('Backup restored! Reloading...');
+                  setTimeout(() => window.location.reload(), 600);
+                } else {
+                  this.toast('Backup restore failed.');
+                }
+              });
+            });
           }
-        });
-      });
-    } catch (e) {}
+        }
+      } catch (e) {
+        console.error('[Features] Failed to load server backups:', e);
+      }
+    }
+
+    // Also render Local IndexedDB Crash-Recovery Snapshots (works even offline)
+    const localEl = document.getElementById('local-backups-list');
+    if (localEl && window.store && typeof window.store.getLocalSnapshots === 'function') {
+      try {
+        const localSnaps = await window.store.getLocalSnapshots();
+        if (!localSnaps || localSnaps.length === 0) {
+          localEl.innerHTML = '<div class="muted-small">No local snapshots recorded yet for this board.</div>';
+        } else {
+          localEl.innerHTML = localSnaps.map(s => `
+            <div class="admin-list-row">
+              <div>
+                <strong>${new Date(s.savedAt).toLocaleString()}</strong>
+                <span class="muted-small" style="margin-left:6px; text-transform:uppercase; font-size:10px; opacity:0.85;">[${this.escape(s.reason)}]</span>
+                <div class="muted-small">${s.cardCount} cards · ${(s.byteSize / 1024).toFixed(1)} KB</div>
+              </div>
+              <button class="btn btn-secondary" data-restore-local="${this.escape(s.id)}">Restore</button>
+            </div>
+          `).join('');
+          localEl.querySelectorAll('[data-restore-local]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+              if (!confirm('Restore active board from this local crash-recovery snapshot?')) return;
+              const ok = await window.store.restoreLocalSnapshot(btn.dataset.restoreLocal);
+              if (ok) {
+                this.toast('Local snapshot restored & syncing to server.');
+                this.loadBackupsList();
+              } else {
+                this.toast('Failed to restore local snapshot.');
+              }
+            });
+          });
+        }
+      } catch (e) {
+        console.error('[Features] Failed to load local snapshots:', e);
+      }
+    }
   }
 
   async loadUsersList() {

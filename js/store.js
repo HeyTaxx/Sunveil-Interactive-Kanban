@@ -15,6 +15,10 @@ class DataStore {
 
     this.lastLoadedVersion = 0;
     this.lastLocalSaveAt = 0;
+    this.hasLoadedFromServer = false;
+    this.isDirty = false;
+    this._pendingResave = false;
+    this._pendingSaveReason = 'edit';
     this.isSyncing = false;
     this.isReconciling = false;
     this.offlinePendingSync = this.loadOfflinePendingFlag();
@@ -36,9 +40,25 @@ class DataStore {
       }
     });
 
-    // Ensure save on window close
+    // Only flush on unload/hide if this tab actually has unsaved local edits
     window.addEventListener('beforeunload', () => {
-      this.saveImmediate();
+      if (this.isDirty || this.saveDebounceTimer) {
+        this.saveImmediate();
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (this.isDirty || this.saveDebounceTimer) {
+        this.saveImmediate();
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        if (this.isDirty || this.saveDebounceTimer) {
+          this.saveImmediate();
+        }
+      } else if (document.visibilityState === 'visible') {
+        this.checkDiskVersion();
+      }
     });
   }
 
@@ -65,14 +85,44 @@ class DataStore {
       if (res.ok) {
         const diskData = await res.json();
         if (diskData && Array.isArray(diskData.columns) && Array.isArray(diskData.cards)) {
-          // If we have unsynced offline edits, smart-merge instead of overwriting local work!
+          // Only reconcile local data onto the server if THIS client genuinely made unsynced offline edits
           if (this.offlinePendingSync) {
+            const hasRealEdits = this.isDirty || this.loadOfflineDirtyFlag();
+            let pendingAt = this.loadOfflinePendingTimestamp();
+            let persistedAt = Math.max(
+              this.lastLocalPersistAt || 0,
+              this.loadLocalPersistTimestamp(),
+              (this.data && this.data.updatedAt) || 0
+            );
+            if (hasRealEdits) {
+              const idbSnap = await this.idbGetBoard(this.activeBoardId);
+              if (idbSnap && idbSnap.data && Array.isArray(idbSnap.data.cards)) {
+                const idbTs = idbSnap.savedAt || idbSnap.data.updatedAt || 0;
+                if (idbTs > persistedAt && idbTs >= (this.data && this.data.updatedAt || 0)) {
+                  this.data = idbSnap.data;
+                  persistedAt = idbTs;
+                }
+              }
+            }
+            const hasValidLocalSnapshot = hasRealEdits && (!pendingAt || persistedAt >= pendingAt - 5000);
+            if (hasValidLocalSnapshot) {
+              this.isSyncing = false;
+              await this.reconcileAndSync(diskData);
+              return;
+            }
+            // No genuine offline edits (e.g., stale flag from old tab or 401): server wins!
+            console.warn('[Store] Clearing stale offline pending flag without overwriting server.');
+            this.setOfflinePending(false, false);
+          } else if (this.isDirty) {
+            // User already edited locally before initial sync finished -> merge instead of discarding
             this.isSyncing = false;
             await this.reconcileAndSync(diskData);
             return;
           }
 
           this.data = diskData;
+          this.hasLoadedFromServer = true;
+          this.isDirty = false;
           this.saveToStorage();
           this.notifyListeners();
 
@@ -109,14 +159,27 @@ class DataStore {
             }
           }
           console.log(`✅ Board "${this.activeBoardId}" erfolgreich geladen.`);
-        } else {
-          // File does not exist on disk yet: save current default data to create it!
-          this.saveImmediate();
         }
+      } else if (res.status === 404) {
+        // Brand-new board that doesn't exist on server yet
+        if (this.isDirty) this.saveImmediate();
       }
     } catch (e) {
-      // Running standalone in browser without desktop host
-      console.log('ℹ️ Verwende LocalStorage Modus.');
+      // Running standalone in browser without server: hydrate from IndexedDB if newer than localStorage
+      try {
+        const idbSnap = await this.idbGetBoard(this.activeBoardId);
+        const localTs = (this.data && this.data.updatedAt) || 0;
+        if (idbSnap && idbSnap.data && Array.isArray(idbSnap.data.cards)) {
+          const idbTs = idbSnap.savedAt || idbSnap.data.updatedAt || 0;
+          if (idbTs > localTs) {
+            this.data = idbSnap.data;
+            this.lastLocalPersistAt = idbTs;
+            if (window.kanbanApp) window.kanbanApp.render();
+            this.notifyListeners();
+          }
+        }
+      } catch (idbErr) {}
+      console.log('ℹ️ Verwende lokalen Offline-Speicher.');
     } finally {
       this.isSyncing = false;
     }
@@ -142,11 +205,14 @@ class DataStore {
       const res = await fetch(`/api/version?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
       if (res.ok) {
         const { version } = await res.json();
-        if (version && this.lastLoadedVersion && version > this.lastLoadedVersion + 50) {
+        // If this tab never loaded from the server yet (e.g. opened before login), pull the live board first!
+        if (!this.hasLoadedFromServer || !this.lastLoadedVersion) {
+          await this.syncFromDisk(false);
+          return;
+        }
+        if (version && version > this.lastLoadedVersion + 50) {
           console.log(`🔄 Externe Änderung am Board "${this.activeBoardId}" erkannt. Lade neu...`);
           await this.syncFromDisk(true);
-        } else if (version && !this.lastLoadedVersion) {
-          this.lastLoadedVersion = version;
         }
       }
     } catch (e) {}
@@ -313,58 +379,278 @@ class DataStore {
     }
   }
 
+  openIndexedDB() {
+    if (this._idbPromise) return this._idbPromise;
+    if (typeof indexedDB === 'undefined') return Promise.resolve(null);
+    this._idbPromise = new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('sunveil_kanban_db', 2);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('boards')) {
+            db.createObjectStore('boards', { keyPath: 'boardId' });
+          }
+          if (!db.objectStoreNames.contains('snapshots')) {
+            const snapStore = db.createObjectStore('snapshots', { keyPath: 'id' });
+            snapStore.createIndex('by_board', 'boardId', { unique: false });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = (err) => {
+          console.error('[Store] IndexedDB open failed:', err);
+          resolve(null);
+        };
+      } catch (e) {
+        console.error('[Store] IndexedDB unavailable:', e);
+        resolve(null);
+      }
+    });
+    return this._idbPromise;
+  }
+
+  async idbSaveLocalSnapshot(boardId, boardData, reason = 'auto', force = false) {
+    const now = Date.now();
+    if (!force && this._lastLocalSnapAt && (now - this._lastLocalSnapAt < 20 * 1000)) {
+      return false;
+    }
+    const db = await this.openIndexedDB();
+    if (!db || !db.objectStoreNames.contains('snapshots')) return false;
+    this._lastLocalSnapAt = now;
+    try {
+      const jsonStr = JSON.stringify(boardData);
+      const clone = JSON.parse(jsonStr);
+      const record = {
+        id: `${boardId}-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        boardId,
+        reason,
+        savedAt: now,
+        cardCount: Array.isArray(clone.cards) ? clone.cards.length : 0,
+        byteSize: jsonStr.length,
+        data: clone
+      };
+      await new Promise((resolve) => {
+        const tx = db.transaction('snapshots', 'readwrite');
+        const store = tx.objectStore('snapshots');
+        store.put(record);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+      // Prune to keep the newest 100 local snapshots per board
+      const all = await this.getLocalSnapshots(boardId);
+      if (all.length > 100) {
+        const toDelete = all.slice(100);
+        await new Promise((resolve) => {
+          const tx = db.transaction('snapshots', 'readwrite');
+          const store = tx.objectStore('snapshots');
+          for (const old of toDelete) store.delete(old.id);
+          tx.oncomplete = () => resolve(true);
+          tx.onerror = () => resolve(false);
+        });
+      }
+      return true;
+    } catch (e) {
+      console.error('[Store] Local snapshot save failed:', e);
+      return false;
+    }
+  }
+
+  async getLocalSnapshots(boardId = this.activeBoardId) {
+    const db = await this.openIndexedDB();
+    if (!db || !db.objectStoreNames.contains('snapshots')) return [];
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('snapshots', 'readonly');
+        const idx = tx.objectStore('snapshots').index('by_board');
+        const req = idx.getAll(boardId);
+        req.onsuccess = () => {
+          const list = (req.result || [])
+            .map(r => ({
+              id: r.id,
+              boardId: r.boardId,
+              reason: r.reason || 'auto',
+              savedAt: r.savedAt || 0,
+              cardCount: r.cardCount || 0,
+              byteSize: r.byteSize || 0
+            }))
+            .sort((a, b) => b.savedAt - a.savedAt);
+          resolve(list);
+        };
+        req.onerror = () => resolve([]);
+      } catch (e) {
+        console.error('[Store] Failed to list local snapshots:', e);
+        resolve([]);
+      }
+    });
+  }
+
+  async restoreLocalSnapshot(snapshotId) {
+    const db = await this.openIndexedDB();
+    if (!db || !db.objectStoreNames.contains('snapshots')) return false;
+    const record = await new Promise((resolve) => {
+      try {
+        const tx = db.transaction('snapshots', 'readonly');
+        const req = tx.objectStore('snapshots').get(snapshotId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+    if (!record || !record.data || !Array.isArray(record.data.cards)) return false;
+    // Save current state as a safety snapshot before restoring
+    await this.idbSaveLocalSnapshot(this.activeBoardId, this.data, 'pre-restore', true);
+    this.data = JSON.parse(JSON.stringify(record.data));
+    this.data.updatedAt = Date.now();
+    this.isDirty = true;
+    this.saveImmediate('restore');
+    if (window.kanbanApp) window.kanbanApp.render();
+    return true;
+  }
+
+  async idbPutBoard(boardId, boardData) {
+    const db = await this.openIndexedDB();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('boards', 'readwrite');
+        const store = tx.objectStore('boards');
+        const savedAt = Date.now();
+        store.put({ boardId, data: boardData, savedAt });
+        tx.oncomplete = () => {
+          this.lastLocalPersistAt = savedAt;
+          this.saveLocalPersistTimestamp(savedAt, boardId);
+          resolve(true);
+        };
+        tx.onerror = (err) => {
+          console.error('[Store] IndexedDB write failed:', err);
+          resolve(false);
+        };
+      } catch (e) {
+        console.error('[Store] IndexedDB transaction error:', e);
+        resolve(false);
+      }
+    });
+  }
+
+  async idbGetBoard(boardId) {
+    const db = await this.openIndexedDB();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('boards', 'readonly');
+        const req = tx.objectStore('boards').get(boardId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        console.error('[Store] IndexedDB read error:', e);
+        resolve(null);
+      }
+    });
+  }
+
+  showStorageWarning(message) {
+    const now = Date.now();
+    if (this._lastStorageWarnAt && now - this._lastStorageWarnAt < 8000) return;
+    this._lastStorageWarnAt = now;
+    const toast = document.getElementById('toast-notification');
+    const msgEl = document.getElementById('toast-message');
+    if (toast && msgEl) {
+      msgEl.textContent = message;
+      toast.classList.add('visible');
+      setTimeout(() => toast.classList.remove('visible'), 4500);
+    }
+  }
+
   saveToStorage() {
+    const now = Date.now();
+    const boardId = this.activeBoardId;
+    let lsSaved = false;
     try {
       const key = this.getStorageKey();
       localStorage.setItem(key, JSON.stringify(this.data));
-      if (this.activeBoardId === 'main') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.data));
+      lsSaved = true;
+      this.lastLocalPersistAt = now;
+      this.saveLocalPersistTimestamp(now, boardId);
+    } catch (e) {
+      // Expected for large boards (>5-10 MB); IndexedDB handles large persistence below
+      console.warn('[Store] localStorage quota reached, relying on IndexedDB:', e.message || e);
+    }
+
+    // Always persist to IndexedDB so large boards with images/drawings never lose offline edits
+    this.idbPutBoard(boardId, this.data).then((idbOk) => {
+      if (idbOk) {
+        this.idbSaveLocalSnapshot(boardId, this.data, 'auto', false);
+      } else if (!lsSaved) {
+        console.error('[Store] Local persistence failed in both localStorage and IndexedDB.');
+        this.showStorageWarning('Local backup storage full — keep server connection active to avoid data loss.');
       }
-    } catch (e) { }
+    });
   }
 
   // Auto-Save: Debounced so typing doesn't stutter, saves immediately to disk & localStorage
   save() {
+    this.isDirty = true;
+    this.data.updatedAt = Date.now();
     const text = window.i18n ? window.i18n.t('status_saving') : 'Saving...';
     this.updateStatusIndicator(text);
     clearTimeout(this.saveDebounceTimer);
     this.saveDebounceTimer = setTimeout(() => {
       this.saveDebounceTimer = null;
-      this.saveImmediate();
+      this.saveImmediate('edit');
     }, 250);
   }
 
-  saveImmediate() {
+  saveImmediate(saveReason = 'edit') {
     if (this.saveDebounceTimer) {
       clearTimeout(this.saveDebounceTimer);
       this.saveDebounceTimer = null;
     }
+    // Never write back to disk/storage if this tab never had user edits (prevents stale tab overwrites!)
+    if (!this.isDirty && saveReason !== 'import' && saveReason !== 'restore') {
+      return;
+    }
     this.saveToStorage();
-    this.saveToDisk();
+    this.saveToDisk(saveReason);
     this.notifyListeners();
   }
 
-  async saveToDisk() {
+  async saveToDisk(saveReason = 'edit') {
     // If we already have queued offline changes, reconcile with server first instead of blind overwrite
-    if (this.offlinePendingSync) {
+    if (this.offlinePendingSync && saveReason !== 'import' && saveReason !== 'restore') {
       await this.reconcileAndSync();
+      return;
+    }
+
+    // If this tab hasn't loaded the authoritative server board yet, merge instead of blind-overwriting!
+    if (!this.hasLoadedFromServer && saveReason !== 'import' && saveReason !== 'restore') {
+      this.setOfflinePending(true, true);
+      await this.reconcileAndSync();
+      return;
+    }
+
+    if (this.isSaving) {
+      this._pendingResave = true;
+      this._pendingSaveReason = saveReason;
       return;
     }
 
     const savingBoardId = this.activeBoardId;
     this.isSaving = true;
     this.lastLocalSaveAt = Date.now();
+    this.data.updatedAt = this.lastLocalSaveAt;
     try {
       // Compact JSON cuts serialization CPU & network payload size by ~35%
       const jsonString = JSON.stringify(this.data);
       const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 4500) : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
       const res = await fetch(`/api/data?boardId=${encodeURIComponent(savingBoardId)}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-client-id': (window.liveShare && window.liveShare.clientId) ? window.liveShare.clientId : '',
-          'x-board-id': savingBoardId
+          'x-board-id': savingBoardId,
+          'x-base-version': String(this.lastLoadedVersion || 0),
+          'x-save-reason': saveReason
         },
         body: jsonString,
         signal: ctrl ? ctrl.signal : undefined
@@ -375,17 +661,53 @@ class DataStore {
         if (resJson && resJson.version && savingBoardId === this.activeBoardId) {
           this.lastLoadedVersion = resJson.version;
         }
+        this.hasLoadedFromServer = true;
+        this.isDirty = false;
         this.lastLocalSaveAt = Date.now();
         this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved') : 'Saved');
+      } else if (res.status === 409) {
+        // Server has a newer version from another tab/device -> merge safely instead of overwriting!
+        const conflict = await res.json().catch(() => ({}));
+        console.warn('[Store] Server version conflict (409) — merging with latest server state.');
+        this.isSaving = false;
+        if (conflict && conflict.serverData) {
+          if (this.isDirty) {
+            await this.reconcileAndSync(conflict.serverData);
+          } else {
+            this.data = conflict.serverData;
+            this.lastLoadedVersion = conflict.serverVersion || Date.now();
+            this.hasLoadedFromServer = true;
+            this.saveToStorage();
+            if (window.kanbanApp) window.kanbanApp.render();
+          }
+        } else {
+          await this.reconcileAndSync();
+        }
+        return;
       } else {
+        if (res.status === 401) {
+          this.showStorageWarning('Session expired — please log in again to save changes to the server.');
+          this.setOfflinePending(true, this.isDirty);
+          this.updateStatusIndicator('Login required', 'offline');
+          return;
+        } else if (res.status === 413) {
+          this.showStorageWarning('Board exceeds server payload limit — remove oversized images to save.');
+          return;
+        }
         throw new Error(`HTTP ${res.status}`);
       }
     } catch (e) {
+      console.error('[Store] Server save failed, queuing offline sync:', e.message || e);
       // Server unreachable / offline -> queue local changes for automatic 2-way merge on reconnect
-      this.setOfflinePending(true);
+      this.setOfflinePending(true, this.isDirty);
       this.updateStatusIndicator('Offline (Queued)', 'offline');
     } finally {
       this.isSaving = false;
+      if (this._pendingResave && savingBoardId === this.activeBoardId) {
+        const nextReason = this._pendingSaveReason || 'edit';
+        this._pendingResave = false;
+        this.saveToDisk(nextReason);
+      }
     }
   }
 
@@ -400,11 +722,38 @@ class DataStore {
     try { return localStorage.getItem(this.getOfflineKey('pending')) === '1'; } catch (e) { return false; }
   }
 
-  setOfflinePending(val) {
+  loadOfflineDirtyFlag() {
+    try { return localStorage.getItem(this.getOfflineKey('dirty')) === '1'; } catch (e) { return false; }
+  }
+
+  loadOfflinePendingTimestamp() {
+    try { return Number(localStorage.getItem(this.getOfflineKey('pending_at')) || 0); } catch (e) { return 0; }
+  }
+
+  loadLocalPersistTimestamp(boardId = this.activeBoardId) {
+    try { return Number(localStorage.getItem(`sunveil_local_saved_at_${boardId}`) || 0); } catch (e) { return 0; }
+  }
+
+  saveLocalPersistTimestamp(ts, boardId = this.activeBoardId) {
+    try { localStorage.setItem(`sunveil_local_saved_at_${boardId}`, String(ts)); } catch (e) {}
+  }
+
+  setOfflinePending(val, hasRealEdits = false) {
     this.offlinePendingSync = !!val;
     try {
-      if (val) localStorage.setItem(this.getOfflineKey('pending'), '1');
-      else localStorage.removeItem(this.getOfflineKey('pending'));
+      if (val) {
+        localStorage.setItem(this.getOfflineKey('pending'), '1');
+        if (hasRealEdits) {
+          localStorage.setItem(this.getOfflineKey('dirty'), '1');
+        }
+        if (!localStorage.getItem(this.getOfflineKey('pending_at'))) {
+          localStorage.setItem(this.getOfflineKey('pending_at'), String(Date.now()));
+        }
+      } else {
+        localStorage.removeItem(this.getOfflineKey('pending'));
+        localStorage.removeItem(this.getOfflineKey('dirty'));
+        localStorage.removeItem(this.getOfflineKey('pending_at'));
+      }
     } catch (e) {}
   }
 
@@ -464,7 +813,7 @@ class DataStore {
     for (const c of localCols) {
       if (deletedCols[c.id]) continue;
       const ex = colMap.get(c.id);
-      if (!ex || (c.updatedAt || 0) >= (ex.updatedAt || 0)) {
+      if (!ex || (c.updatedAt || 0) > (ex.updatedAt || 0)) {
         colMap.set(c.id, { ...c });
       }
     }
@@ -484,7 +833,7 @@ class DataStore {
         cardMap.set(lc.id, JSON.parse(JSON.stringify(lc)));
         addedFromLocal++;
       } else {
-        const localNewer = (lc.updatedAt || 0) >= (rc.updatedAt || 0);
+        const localNewer = (lc.updatedAt || 0) > (rc.updatedAt || 0);
         const base = localNewer ? JSON.parse(JSON.stringify(lc)) : JSON.parse(JSON.stringify(rc));
         // Union-merge mindmap nodes, connections, drawings, checklist, comments & tags so neither side loses ideas
         const lmm = lc.mindmap || { nodes: [], connections: [], drawings: [] };
@@ -557,7 +906,9 @@ class DataStore {
         headers: {
           'Content-Type': 'application/json',
           'x-client-id': (window.liveShare && window.liveShare.clientId) ? window.liveShare.clientId : '',
-          'x-board-id': this.activeBoardId
+          'x-board-id': this.activeBoardId,
+          'x-base-version': String(this.lastLoadedVersion || 0),
+          'x-save-reason': 'reconcile'
         },
         body: JSON.stringify(merged)
       });
@@ -567,7 +918,9 @@ class DataStore {
       if (postJson && postJson.version) this.lastLoadedVersion = postJson.version;
 
       this.data = merged;
-      this.setOfflinePending(false);
+      this.hasLoadedFromServer = true;
+      this.isDirty = false;
+      this.setOfflinePending(false, false);
       this.offlineDeletedCards = {};
       this.offlineDeletedCols = {};
       this.saveOfflineTombstones('cards', {});
@@ -648,10 +1001,12 @@ class DataStore {
     if (!newBoardId || newBoardId === this.activeBoardId) return;
 
     // 1. Flush any pending saves on current board
-    if (this.saveDebounceTimer) {
-      clearTimeout(this.saveDebounceTimer);
-      this.saveDebounceTimer = null;
-      this.saveImmediate();
+    if (this.isDirty || this.saveDebounceTimer) {
+      if (this.saveDebounceTimer) {
+        clearTimeout(this.saveDebounceTimer);
+        this.saveDebounceTimer = null;
+      }
+      this.saveImmediate('edit');
     }
 
     // 2. Set new board ID
@@ -692,6 +1047,8 @@ class DataStore {
 
     // 7. Load data from disk/localStorage
     this.lastLoadedVersion = 0;
+    this.hasLoadedFromServer = false;
+    this.isDirty = false;
     this.data = this.loadFromStorage() || this.createDefaultDataset();
     await this.syncFromDisk(false);
 
@@ -1002,7 +1359,9 @@ class DataStore {
       const parsed = JSON.parse(jsonString);
       if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
         this.data = parsed;
-        this.saveImmediate();
+        this.data.updatedAt = Date.now();
+        this.isDirty = true;
+        this.saveImmediate('import');
         return true;
       }
     } catch (e) {

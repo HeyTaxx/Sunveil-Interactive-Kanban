@@ -290,6 +290,9 @@ class LiveShareEngine {
       // If client joined an existing board from another device without local data:
       if (msg.board && Array.isArray(msg.board.columns) && (!window.store.data || !window.store.data.columns || window.store.data.columns.length === 0)) {
         window.store.data = msg.board;
+        window.store.hasLoadedFromServer = true;
+        window.store.isDirty = false;
+        if (msg.version) window.store.lastLoadedVersion = msg.version;
         if (window.kanbanApp) window.kanbanApp.render();
       }
       return;
@@ -311,8 +314,15 @@ class LiveShareEngine {
 
       const incomingBoard = msg.data;
       if (incomingBoard && Array.isArray(incomingBoard.columns) && Array.isArray(incomingBoard.cards)) {
+        // If this tab has unsaved local edits, smart-merge with incoming update instead of overwriting or discarding
+        if (window.store.isDirty) {
+          window.store.reconcileAndSync(incomingBoard);
+          return;
+        }
         // Update store memory + sync version timestamp so checkDiskVersion() doesn't re-fetch & spam toast!
         window.store.data = incomingBoard;
+        window.store.hasLoadedFromServer = true;
+        window.store.isDirty = false;
         if (msg.version) {
           window.store.lastLoadedVersion = msg.version;
         } else {

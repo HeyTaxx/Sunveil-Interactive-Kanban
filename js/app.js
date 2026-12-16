@@ -301,7 +301,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.addEventListener('beforeunload', () => {
     try {
-      window.store.saveImmediate();
+      if (window.store && (window.store.isDirty || window.store.saveDebounceTimer)) {
+        window.store.saveImmediate();
+      }
       navigator.sendBeacon('/api/shutdown');
     } catch (e) { }
   });

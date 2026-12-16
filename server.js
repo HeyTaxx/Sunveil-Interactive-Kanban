@@ -98,8 +98,9 @@ function writeJSONSafe(filePath, data) {
 function createBackupSnapshot(label = 'auto') {
   try {
     if (!fs.existsSync(BACKUPS_DIR)) fs.mkdirSync(BACKUPS_DIR, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const id = `backup-${stamp}-${label.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20)}`;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+    const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'auto';
+    const id = `backup-${stamp}-${safeLabel}`;
     const boards = {};
     if (fs.existsSync(BOARDS_DIR)) {
       for (const f of fs.readdirSync(BOARDS_DIR)) {
@@ -112,23 +113,96 @@ function createBackupSnapshot(label = 'auto') {
     const payload = {
       id,
       createdAt: Date.now(),
-      label,
+      label: safeLabel,
       boardsIndex: readJSONSafe(BOARDS_INDEX_FILE, []),
       boards
     };
-    const outFile = path.join(BACKUPS_DIR, `${id}.json`);
-    const gz = zlib.gzipSync(Buffer.from(JSON.stringify(payload), 'utf8'));
-    fs.writeFileSync(outFile + '.gz', gz);
+    const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+    const gz = zlib.gzipSync(jsonBuf);
+    const finalFile = path.join(BACKUPS_DIR, `${id}.json.gz`);
+    const tmpFile = finalFile + '.tmp';
+    // Atomic write so a power loss never leaves a corrupt backup file
+    fs.writeFileSync(tmpFile, gz);
+    fs.renameSync(tmpFile, finalFile);
 
-    // Keep max 20 most recent backups
-    const files = fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')).sort().reverse();
-    for (const old of files.slice(20)) {
+    // Multi-tier retention: keep 200 autosaves (30s rolling), 72 hourly (3d), 30 daily (1mo), 100 manual/safety
+    const allFiles = fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')).sort().reverse();
+    const autosaves = allFiles.filter(f => f.endsWith('-autosave.json.gz'));
+    const hourly = allFiles.filter(f => f.endsWith('-hourly.json.gz'));
+    const daily = allFiles.filter(f => f.endsWith('-daily.json.gz'));
+    const safety = allFiles.filter(f =>
+      !f.endsWith('-autosave.json.gz') &&
+      !f.endsWith('-hourly.json.gz') &&
+      !f.endsWith('-daily.json.gz')
+    );
+    const toDelete = [
+      ...autosaves.slice(200),
+      ...hourly.slice(72),
+      ...daily.slice(30),
+      ...safety.slice(100)
+    ];
+    for (const old of toDelete) {
       try { fs.unlinkSync(path.join(BACKUPS_DIR, old)); } catch (e) {}
     }
-    return { id, file: `${id}.json.gz`, size: gz.length, createdAt: payload.createdAt };
+    return { id, file: `${id}.json.gz`, label: safeLabel, size: gz.length, createdAt: payload.createdAt };
   } catch (e) {
     appendErrorLog('SERVER', 'ERROR', 'Backup snapshot failed: ' + e.message);
     return null;
+  }
+}
+
+let lastRollingBackupAt = 0;
+let lastShrinkBackupAt = 0;
+let lastBoardWriteAt = 0;
+let lastHourlyBackupAt = 0;
+const ROLLING_BACKUP_INTERVAL_MS = 30 * 1000; // Every 30 seconds while actively editing
+const SHRINK_BACKUP_COOLDOWN_MS = 0;          // Always snapshot immediately before any shrink
+
+function countBoardMetrics(boardObj) {
+  const cols = Array.isArray(boardObj && boardObj.columns) ? boardObj.columns : [];
+  const cards = Array.isArray(boardObj && boardObj.cards) ? boardObj.cards : [];
+  let mindmapItems = 0;
+  for (const c of cards) {
+    if (c && c.mindmap) {
+      if (Array.isArray(c.mindmap.nodes)) mindmapItems += c.mindmap.nodes.length;
+      if (Array.isArray(c.mindmap.drawings)) mindmapItems += c.mindmap.drawings.length;
+    }
+  }
+  return { colCount: cols.length, cardCount: cards.length, mindmapItems };
+}
+
+function checkAndBackupBeforeWrite(targetFile, incomingParsed, incomingByteLen) {
+  try {
+    if (!fs.existsSync(targetFile)) return;
+    const now = Date.now();
+    const oldRaw = fs.readFileSync(targetFile, 'utf8');
+    const oldByteLen = Buffer.byteLength(oldRaw, 'utf8');
+    let isShrink = oldByteLen > 500 && incomingByteLen < oldByteLen * 0.95;
+
+    if (!isShrink) {
+      try {
+        const oldParsed = JSON.parse(oldRaw);
+        const oldM = countBoardMetrics(oldParsed);
+        const newM = countBoardMetrics(incomingParsed);
+        if (newM.colCount < oldM.colCount || newM.cardCount < oldM.cardCount || newM.mindmapItems < oldM.mindmapItems) {
+          isShrink = true;
+        }
+      } catch (e) {}
+    }
+
+    if (isShrink && (now - lastShrinkBackupAt >= SHRINK_BACKUP_COOLDOWN_MS)) {
+      lastShrinkBackupAt = now;
+      lastRollingBackupAt = now;
+      createBackupSnapshot('pre-shrink');
+      return;
+    }
+
+    if (now - lastRollingBackupAt >= ROLLING_BACKUP_INTERVAL_MS) {
+      lastRollingBackupAt = now;
+      createBackupSnapshot('autosave');
+    }
+  } catch (e) {
+    appendErrorLog('SERVER', 'WARN', 'Pre-write backup check failed: ' + e.message);
   }
 }
 
@@ -138,16 +212,31 @@ function isValidShareToken(boardId, token) {
   return Boolean(tokens[boardId] && tokens[boardId] === token);
 }
 
-// Schedule automatic daily backup (and create one on startup if none today)
+// Schedule automatic startup, hourly (when modified), and daily backups
 setTimeout(() => {
   try {
     const todayPrefix = `backup-${new Date().toISOString().slice(0, 10)}`;
-    const existing = fs.existsSync(BACKUPS_DIR) ? fs.readdirSync(BACKUPS_DIR) : [];
-    if (!existing.some(f => f.startsWith(todayPrefix))) {
+    const existing = fs.existsSync(BACKUPS_DIR) ? fs.readdirSync(BACKUPS_DIR).filter(f => f.endsWith('.json.gz')) : [];
+    if (!existing.some(f => f.startsWith(todayPrefix) && f.endsWith('-daily.json.gz'))) {
       createBackupSnapshot('daily');
+    } else {
+      const latestMs = existing.reduce((max, f) => {
+        try { return Math.max(max, fs.statSync(path.join(BACKUPS_DIR, f)).mtimeMs); } catch (e) { return max; }
+      }, 0);
+      if (Date.now() - latestMs > 60 * 60 * 1000) {
+        createBackupSnapshot('startup');
+      }
     }
   } catch (e) {}
 }, 4000);
+
+setInterval(() => {
+  if (lastBoardWriteAt > lastHourlyBackupAt) {
+    lastHourlyBackupAt = Date.now();
+    createBackupSnapshot('hourly');
+  }
+}, 60 * 60 * 1000);
+
 setInterval(() => createBackupSnapshot('daily'), 24 * 60 * 60 * 1000);
 
 function appendErrorLog(source, level, message, details = '') {
@@ -1109,10 +1198,35 @@ const server = http.createServer(async (req, res) => {
         : [];
       const list = files.map(f => {
         const st = fs.statSync(path.join(BACKUPS_DIR, f));
-        return { id: f.replace(/\.json\.gz$/, ''), file: f, size: st.size, createdAt: st.mtimeMs };
+        const id = f.replace(/\.json\.gz$/, '');
+        const label = id.replace(/^backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3})?-/, '') || 'auto';
+        return { id, file: f, label, size: st.size, createdAt: st.mtimeMs };
       });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ backups: list }));
+    } catch (e) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
+    return;
+  }
+
+  if (pathname === '/api/backups/download' && req.method === 'GET') {
+    try {
+      const safeFile = path.basename(parsedUrl.searchParams.get('file') || '');
+      const fullPath = path.join(BACKUPS_DIR, safeFile);
+      if (!safeFile.endsWith('.json.gz') || !fs.existsSync(fullPath)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Backup not found' }));
+        return;
+      }
+      const rawJson = zlib.gunzipSync(fs.readFileSync(fullPath));
+      const outName = safeFile.replace(/\.gz$/, '');
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${outName}"`
+      });
+      res.end(rawJson);
     } catch (e) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: e.message }));
@@ -1138,14 +1252,23 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'Backup not found' }));
         return;
       }
-      // Safety snapshot before restoring
-      createBackupSnapshot('pre-restore');
+      // Validate backup integrity before touching anything on disk
       const raw = zlib.gunzipSync(fs.readFileSync(fullPath)).toString('utf8');
       const snap = JSON.parse(raw);
+      if (!snap || typeof snap !== 'object' || !snap.boards || typeof snap.boards !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'Backup archive is invalid or empty' }));
+        return;
+      }
+      // Safety snapshot before restoring
+      createBackupSnapshot('pre-restore');
       if (Array.isArray(snap.boardsIndex)) saveBoardsIndex(snap.boardsIndex);
-      if (snap.boards && typeof snap.boards === 'object') {
-        for (const [bId, bData] of Object.entries(snap.boards)) {
-          if (bData) writeJSONSafe(getBoardFilePath(bId), bData);
+      for (const [bId, bData] of Object.entries(snap.boards)) {
+        if (bData) {
+          writeJSONSafe(getBoardFilePath(bId), bData);
+          if (bId === 'main') {
+            try { writeJSONSafe(DATA_FILE, bData); } catch (e) {}
+          }
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1394,6 +1517,31 @@ const server = http.createServer(async (req, res) => {
       const parsedData = JSON.parse(body);
 
       const targetFile = getBoardFilePath(boardId);
+      const saveReason = String(req.headers['x-save-reason'] || '');
+      const hasBaseVersion = req.headers['x-base-version'] !== undefined;
+
+      // Reject stale browser tab overwrites when server already holds a newer version
+      if (fs.existsSync(targetFile) && hasBaseVersion && !['reconcile', 'import', 'restore'].includes(saveReason)) {
+        const clientBase = Number(req.headers['x-base-version'] || 0);
+        const currentVersion = getBoardMtime(boardId);
+        if (clientBase === 0 || (currentVersion && currentVersion > clientBase + 50)) {
+          const serverData = readJSONSafe(targetFile, null);
+          appendErrorLog('SERVER', 'WARN', `Blocked stale overwrite for board '${boardId}' (clientBase=${clientBase}, serverVersion=${currentVersion})`);
+          res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({
+            error: 'VERSION_CONFLICT',
+            serverVersion: currentVersion,
+            serverData
+          }));
+          return;
+        }
+      }
+
+      // Pre-overwrite safety guard: immediate snapshot on card/column/mindmap/size shrink, plus 30s rolling autosave
+      if (fs.existsSync(targetFile)) {
+        checkAndBackupBeforeWrite(targetFile, parsedData, Buffer.byteLength(body, 'utf8'));
+      }
+      lastBoardWriteAt = Date.now();
       const tempFile = targetFile + '.tmp';
       fs.writeFileSync(tempFile, body, 'utf8');
       fs.renameSync(tempFile, targetFile);

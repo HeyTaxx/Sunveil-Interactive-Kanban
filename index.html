@@ -1511,11 +1511,20 @@
 
         <!-- Tab 2: Backups -->
         <div class="admin-panel" id="admin-panel-backups" style="display:none;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <span class="muted-small">Automatic daily snapshots are stored compressed in <code>data/backups/</code>.</span>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px;">
+            <span class="muted-small">Multi-tier server snapshots (30s autosave, instant pre-shrink guard, hourly &amp; daily) stored in <code>data/backups/</code>.</span>
             <button class="btn btn-primary" id="btn-create-backup">Create Snapshot Now</button>
           </div>
           <div id="admin-backups-list" class="admin-list"></div>
+          <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border-color, rgba(255,255,255,0.08));">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+              <div>
+                <strong style="font-size:13px;">Local Crash-Recovery Snapshots (IndexedDB)</strong>
+                <div class="muted-small">Saved every 20s on this device for the active board — survives crashes and offline sessions.</div>
+              </div>
+            </div>
+            <div id="local-backups-list" class="admin-list"></div>
+          </div>
         </div>
 
         <!-- Tab 3: Users & Share Links -->
