@@ -242,7 +242,7 @@ class GitHubSyncEngine {
         if (local) {
           this.config = { ...this.config, ...JSON.parse(local) };
         }
-      } catch (err) {}
+      } catch (err) { }
     }
 
     this.updateUI();
@@ -264,7 +264,7 @@ class GitHubSyncEngine {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(this.config)
       });
-    } catch (e) {}
+    } catch (e) { }
     this.updateUI();
   }
 
