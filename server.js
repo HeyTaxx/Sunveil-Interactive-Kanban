@@ -638,7 +638,7 @@ setInterval(() => {
 }, 15000);
 
 let lastHeartbeat = Date.now() + 20000; // 20s startup grace
-const MAX_PAYLOAD_BYTES = 30 * 1024 * 1024; // 30 MB max (allows large visual mindmap drawings)
+const MAX_PAYLOAD_BYTES = 150 * 1024 * 1024; // 150 MB max (allows large visual mindmap drawings & embedded images)
 
 const ALLOWED_MCP_TOOLS = new Set([
   'kanban_list_boards',
@@ -721,19 +721,26 @@ function isAllowedOrigin(originHeader) {
 // Safe body reader with size protection against DoS
 function readBody(req, limit = MAX_PAYLOAD_BYTES) {
   return new Promise((resolve, reject) => {
-    let body = '';
+    const chunks = [];
     let size = 0;
+    let aborted = false;
     req.on('data', chunk => {
+      if (aborted) return;
       size += chunk.length;
       if (size > limit) {
+        aborted = true;
         req.destroy();
         reject(new Error('PAYLOAD_TOO_LARGE'));
         return;
       }
-      body += chunk;
+      chunks.push(chunk);
     });
-    req.on('end', () => resolve(body));
-    req.on('error', err => reject(err));
+    req.on('end', () => {
+      if (!aborted) resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    req.on('error', err => {
+      if (!aborted) reject(err);
+    });
   });
 }
 
