@@ -87,7 +87,10 @@ class MindmapEngine {
         color: '#5e6ad2'
       };
       this.nodes.unshift(centerNode);
-      window.store.save();
+      if (window.store && window.store.hasLoadedFromServer) {
+        card.updatedAt = Date.now();
+        window.store.save();
+      }
     } else {
       centerNode.title = card.title;
       if (!Number.isFinite(centerNode.x)) centerNode.x = 4800;
@@ -1471,6 +1474,7 @@ class MindmapEngine {
     if (card) {
       card.mindmap.nodes = this.nodes;
       card.mindmap.connections = this.connections;
+      card.updatedAt = Date.now();
       window.store.save();
     }
   }

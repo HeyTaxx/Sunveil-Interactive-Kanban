@@ -83,59 +83,53 @@ class DataStore {
     try {
       const res = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
       if (res.ok) {
+        const headerVer = Number((res.headers && res.headers.get && res.headers.get('X-Board-Version')) || 0);
         const diskData = await res.json();
         if (diskData && Array.isArray(diskData.columns) && Array.isArray(diskData.cards)) {
-          // Only reconcile local data onto the server if THIS client genuinely made unsynced offline edits
-          if (this.offlinePendingSync) {
-            const hasRealEdits = this.isDirty || this.loadOfflineDirtyFlag();
-            let pendingAt = this.loadOfflinePendingTimestamp();
-            let persistedAt = Math.max(
-              this.lastLocalPersistAt || 0,
-              this.loadLocalPersistTimestamp(),
-              (this.data && this.data.updatedAt) || 0
-            );
-            if (hasRealEdits) {
-              const idbSnap = await this.idbGetBoard(this.activeBoardId);
-              if (idbSnap && idbSnap.data && Array.isArray(idbSnap.data.cards)) {
-                const idbTs = idbSnap.savedAt || idbSnap.data.updatedAt || 0;
-                if (idbTs > persistedAt && idbTs >= (this.data && this.data.updatedAt || 0)) {
-                  this.data = idbSnap.data;
-                  persistedAt = idbTs;
+          // On initial app/tab load, the SERVER is ALWAYS authoritative — never let an old local cache overwrite collaborators!
+          if (!this.hasLoadedFromServer && !this.isDirty) {
+            if (this.offlinePendingSync && this.loadOfflineDirtyFlag()) {
+              // Preserve any previous offline edits safely in IndexedDB local snapshots instead of overwriting the live server
+              try {
+                const idbSnap = await this.idbGetBoard(this.activeBoardId);
+                const toPreserve = (idbSnap && idbSnap.data && Array.isArray(idbSnap.data.cards)) ? idbSnap.data : this.data;
+                if (toPreserve && Array.isArray(toPreserve.cards) && toPreserve.cards.length > 0) {
+                  await this.idbSaveLocalSnapshot(this.activeBoardId, toPreserve, 'offline-unsynced', true);
+                  this.showStorageWarning('Loaded latest server board. Previous unsynced local state was saved in Backups -> Local Snapshots.');
                 }
-              }
+              } catch (e) {}
             }
-            const hasValidLocalSnapshot = hasRealEdits && (!pendingAt || persistedAt >= pendingAt - 5000);
-            if (hasValidLocalSnapshot) {
-              this.isSyncing = false;
-              await this.reconcileAndSync(diskData);
-              return;
+            if (this.offlinePendingSync) {
+              this.setOfflinePending(false, false);
+              this.offlineDeletedCards = {};
+              this.offlineDeletedCols = {};
+              this.saveOfflineTombstones('cards', {});
+              this.saveOfflineTombstones('cols', {});
             }
-            // No genuine offline edits (e.g., stale flag from old tab or 401): server wins!
-            console.warn('[Store] Clearing stale offline pending flag without overwriting server.');
-            this.setOfflinePending(false, false);
           } else if (this.isDirty) {
-            // User already edited locally before initial sync finished -> merge instead of discarding
+            // User actively edited in THIS tab while sync was running -> merge onto latest server version
             this.isSyncing = false;
-            await this.reconcileAndSync(diskData);
+            await this.reconcileAndSync(diskData, headerVer);
             return;
           }
 
           this.data = diskData;
           this.hasLoadedFromServer = true;
           this.isDirty = false;
+          if (headerVer) {
+            this.lastLoadedVersion = headerVer;
+          } else {
+            try {
+              const vRes = await fetch(`/api/version?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
+              if (vRes.ok) {
+                const vData = await vRes.json();
+                if (vData && vData.version) this.lastLoadedVersion = vData.version;
+              }
+            } catch (e) {}
+          }
+
           this.saveToStorage();
           this.notifyListeners();
-
-          // Get latest version timestamp
-          try {
-            const vRes = await fetch(`/api/version?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
-            if (vRes.ok) {
-              const vData = await vRes.json();
-              if (vData && vData.version) {
-                this.lastLoadedVersion = vData.version;
-              }
-            }
-          } catch (e) {}
 
           if (window.kanbanApp) {
             window.kanbanApp.render();
@@ -158,7 +152,7 @@ class DataStore {
               setTimeout(() => toast.classList.remove('visible'), 2000);
             }
           }
-          console.log(`✅ Board "${this.activeBoardId}" erfolgreich geladen.`);
+          console.log(`✅ Board "${this.activeBoardId}" erfolgreich geladen (v=${this.lastLoadedVersion}).`);
         }
       } else if (res.status === 404) {
         // Brand-new board that doesn't exist on server yet
@@ -572,7 +566,11 @@ class DataStore {
       this.lastLocalPersistAt = now;
       this.saveLocalPersistTimestamp(now, boardId);
     } catch (e) {
-      // Expected for large boards (>5-10 MB); IndexedDB handles large persistence below
+      // Remove stale localStorage copy so an outdated board never flashes on next open; IndexedDB holds full data
+      try {
+        localStorage.removeItem(this.getStorageKey());
+        if (boardId === 'main') localStorage.removeItem(STORAGE_KEY);
+      } catch (rmErr) {}
       console.warn('[Store] localStorage quota reached, relying on IndexedDB:', e.message || e);
     }
 
@@ -663,6 +661,13 @@ class DataStore {
         }
         this.hasLoadedFromServer = true;
         this.isDirty = false;
+        // Clear any stale offline tombstones once an online save succeeds
+        if (Object.keys(this.offlineDeletedCards).length > 0 || Object.keys(this.offlineDeletedCols).length > 0) {
+          this.offlineDeletedCards = {};
+          this.offlineDeletedCols = {};
+          this.saveOfflineTombstones('cards', {});
+          this.saveOfflineTombstones('cols', {});
+        }
         this.lastLocalSaveAt = Date.now();
         this.updateStatusIndicator(window.i18n ? window.i18n.t('status_saved') : 'Saved');
       } else if (res.status === 409) {
@@ -672,7 +677,7 @@ class DataStore {
         this.isSaving = false;
         if (conflict && conflict.serverData) {
           if (this.isDirty) {
-            await this.reconcileAndSync(conflict.serverData);
+            await this.reconcileAndSync(conflict.serverData, conflict.serverVersion || 0);
           } else {
             this.data = conflict.serverData;
             this.lastLoadedVersion = conflict.serverVersion || Date.now();
@@ -776,13 +781,17 @@ class DataStore {
 
   startOfflineReconnectWatcher() {
     window.addEventListener('online', () => {
-      if (this.offlinePendingSync) this.reconcileAndSync();
+      if (this.offlinePendingSync && this.isDirty && this.hasLoadedFromServer) {
+        this.reconcileAndSync();
+      } else {
+        this.checkDiskVersion();
+      }
     });
     window.addEventListener('offline', () => {
       this.updateStatusIndicator('Offline (Local)', 'offline');
     });
     setInterval(() => {
-      if (!this.offlinePendingSync || this.isReconciling) return;
+      if (!this.offlinePendingSync || !this.isDirty || !this.hasLoadedFromServer || this.isReconciling) return;
       this.reconcileAndSync();
     }, 5000);
   }
@@ -795,7 +804,8 @@ class DataStore {
     for (const item of (Array.isArray(localArr) ? localArr : [])) {
       if (!item || item[keyField] === undefined) continue;
       const existing = map.get(item[keyField]);
-      if (!existing || (item.updatedAt || 0) >= (existing.updatedAt || 0)) {
+      // Remote wins ties (strictly newer local item only) so old local caches never overwrite newer remote nodes/drawings
+      if (!existing || (item.updatedAt || 0) > (existing.updatedAt || 0)) {
         map.set(item[keyField], item);
       }
     }
@@ -876,11 +886,18 @@ class DataStore {
     };
   }
 
-  async reconcileAndSync(prefetchedRemote = null) {
+  async reconcileAndSync(prefetchedRemote = null, prefetchedVersion = 0) {
     if (this.isReconciling) return false;
+    // Never push onto the server if this tab has no unsaved edits
+    if (!this.isDirty) {
+      this.setOfflinePending(false, false);
+      await this.syncFromDisk(false);
+      return true;
+    }
     this.isReconciling = true;
     try {
       let remoteData = prefetchedRemote;
+      let remoteVersion = prefetchedVersion || 0;
       if (!remoteData) {
         const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         const timer = ctrl ? setTimeout(() => ctrl.abort(), 3000) : null;
@@ -890,7 +907,17 @@ class DataStore {
 
         const rRes = await fetch(`/api/data?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
         if (!rRes.ok) return false;
+        remoteVersion = Number((rRes.headers && rRes.headers.get && rRes.headers.get('X-Board-Version')) || 0);
         remoteData = await rRes.json();
+      }
+      if (!remoteVersion) {
+        try {
+          const vRes = await fetch(`/api/version?boardId=${encodeURIComponent(this.activeBoardId)}`, { cache: 'no-store' });
+          if (vRes.ok) {
+            const vJson = await vRes.json();
+            remoteVersion = (vJson && vJson.version) ? vJson.version : 0;
+          }
+        } catch (e) {}
       }
 
       this.updateStatusIndicator('Syncing...', 'saving');
@@ -907,7 +934,7 @@ class DataStore {
           'Content-Type': 'application/json',
           'x-client-id': (window.liveShare && window.liveShare.clientId) ? window.liveShare.clientId : '',
           'x-board-id': this.activeBoardId,
-          'x-base-version': String(this.lastLoadedVersion || 0),
+          'x-base-version': String(remoteVersion || this.lastLoadedVersion || 0),
           'x-save-reason': 'reconcile'
         },
         body: JSON.stringify(merged)
@@ -1148,8 +1175,10 @@ class DataStore {
   }
 
   deleteColumn(colId) {
-    this.offlineDeletedCols[colId] = Date.now();
-    this.saveOfflineTombstones('cols', this.offlineDeletedCols);
+    if (this.offlinePendingSync) {
+      this.offlineDeletedCols[colId] = Date.now();
+      this.saveOfflineTombstones('cols', this.offlineDeletedCols);
+    }
     this.data.cards = this.data.cards.filter(c => c.columnId !== colId);
     this.data.columns = this.data.columns.filter(c => c.id !== colId);
     this.save();
@@ -1326,8 +1355,10 @@ class DataStore {
   }
 
   deleteCard(cardId) {
-    this.offlineDeletedCards[cardId] = Date.now();
-    this.saveOfflineTombstones('cards', this.offlineDeletedCards);
+    if (this.offlinePendingSync) {
+      this.offlineDeletedCards[cardId] = Date.now();
+      this.saveOfflineTombstones('cards', this.offlineDeletedCards);
+    }
     this.data.cards = this.data.cards.filter(c => c.id !== cardId);
     this.save();
   }

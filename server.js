@@ -30,7 +30,7 @@ const { exec, spawn } = require('child_process');
 const staticCache = new Map();
 const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.json', '.svg']);
 
-function sendCompressedJSON(req, res, statusCode, jsonString) {
+function sendCompressedJSON(req, res, statusCode, jsonString, extraHeaders = {}) {
   const acceptEnc = req.headers['accept-encoding'] || '';
   if (acceptEnc.includes('gzip') && jsonString.length > 1024) {
     const gz = zlib.gzipSync(Buffer.from(jsonString, 'utf8'));
@@ -38,14 +38,16 @@ function sendCompressedJSON(req, res, statusCode, jsonString) {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Encoding': 'gzip',
       'Vary': 'Accept-Encoding',
-      'Content-Length': gz.length
+      'Content-Length': gz.length,
+      ...extraHeaders
     });
     res.end(gz);
   } else {
     const buf = Buffer.from(jsonString, 'utf8');
     res.writeHead(statusCode, {
       'Content-Type': 'application/json; charset=utf-8',
-      'Content-Length': buf.length
+      'Content-Length': buf.length,
+      ...extraHeaders
     });
     res.end(buf);
   }
@@ -1276,6 +1278,12 @@ const server = http.createServer(async (req, res) => {
           if (bId === 'main') {
             try { writeJSONSafe(DATA_FILE, bData); } catch (e) {}
           }
+          broadcastLiveEvent({
+            type: 'board_update',
+            senderId: 'backup-restore',
+            boardId: bId,
+            version: getBoardMtime(bId)
+          }, null, bId);
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -1500,8 +1508,12 @@ const server = http.createServer(async (req, res) => {
 
     if (fs.existsSync(targetFile)) {
       try {
+        const version = getBoardMtime(boardId);
         const content = fs.readFileSync(targetFile, 'utf8');
-        sendCompressedJSON(req, res, 200, content);
+        sendCompressedJSON(req, res, 200, content, {
+          'Cache-Control': 'no-store',
+          'X-Board-Version': String(version)
+        });
         return;
       } catch (err) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -1511,7 +1523,10 @@ const server = http.createServer(async (req, res) => {
     } else {
       // Fallback for board file not existing yet
       const fallback = createBoardTemplate('Project Workspace');
-      sendCompressedJSON(req, res, 200, JSON.stringify(fallback));
+      sendCompressedJSON(req, res, 200, JSON.stringify(fallback), {
+        'Cache-Control': 'no-store',
+        'X-Board-Version': '0'
+      });
       return;
     }
   }
@@ -1527,19 +1542,18 @@ const server = http.createServer(async (req, res) => {
       const saveReason = String(req.headers['x-save-reason'] || '');
       const hasBaseVersion = req.headers['x-base-version'] !== undefined;
 
-      // Reject stale browser tab overwrites when server already holds a newer version
-      if (fs.existsSync(targetFile) && hasBaseVersion && !['reconcile', 'import', 'restore'].includes(saveReason)) {
+      // Reject stale browser tab overwrites when server already holds a newer version (even on reconcile!)
+      if (fs.existsSync(targetFile) && hasBaseVersion && !['import', 'restore'].includes(saveReason)) {
         const clientBase = Number(req.headers['x-base-version'] || 0);
         const currentVersion = getBoardMtime(boardId);
         if (clientBase === 0 || (currentVersion && currentVersion > clientBase + 50)) {
           const serverData = readJSONSafe(targetFile, null);
-          appendErrorLog('SERVER', 'WARN', `Blocked stale overwrite for board '${boardId}' (clientBase=${clientBase}, serverVersion=${currentVersion})`);
-          res.writeHead(409, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({
+          appendErrorLog('SERVER', 'WARN', `Blocked stale overwrite for board '${boardId}' (reason=${saveReason || 'edit'}, clientBase=${clientBase}, serverVersion=${currentVersion})`);
+          sendCompressedJSON(req, res, 409, JSON.stringify({
             error: 'VERSION_CONFLICT',
             serverVersion: currentVersion,
             serverData
-          }));
+          }), { 'Cache-Control': 'no-store' });
           return;
         }
       }
@@ -1569,15 +1583,14 @@ const server = http.createServer(async (req, res) => {
         saveBoardsIndex(index);
       }
 
-      // Broadcast board update strictly to collaborators in this board room (with exact server mtime version)
+      // Broadcast lightweight board update notification (clients pull gzipped /api/data instead of choking SSE with 30MB JSON)
       const senderId = req.headers['x-client-id'] || '';
       const newVersion = getBoardMtime(boardId);
       broadcastLiveEvent({
         type: 'board_update',
         senderId,
         boardId,
-        version: newVersion,
-        data: parsedData
+        version: newVersion
       }, senderId, boardId);
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -1605,17 +1618,16 @@ const server = http.createServer(async (req, res) => {
 
       const result = getMcp().callTool(tool, args || {});
 
-      // Broadcast live board update over SSE whenever an MCP tool mutates the board
+      // Broadcast lightweight live board update over SSE whenever an MCP tool mutates the board
       const readOnlyTools = new Set(['kanban_list_boards', 'kanban_get_board', 'kanban_list_columns', 'kanban_list_cards', 'kanban_get_card']);
       if (!readOnlyTools.has(tool)) {
         try {
           const targetBoardId = (args && args.boardId) || 'main';
-          const updatedBoard = getMcp().getBoardData(targetBoardId);
           broadcastLiveEvent({
             type: 'board_update',
             senderId: 'mcp-ai',
             boardId: targetBoardId,
-            data: updatedBoard
+            version: getBoardMtime(targetBoardId)
           }, null, targetBoardId);
         } catch (e) {}
       }
@@ -1778,21 +1790,13 @@ const server = http.createServer(async (req, res) => {
 
     liveClients.set(clientId, clientObj);
 
-    // Initial handshake with current room board data + collaborators in this room
-    let currentBoard = {};
-    const boardPath = getBoardFilePath(boardId);
-    if (fs.existsSync(boardPath)) {
-      try {
-        currentBoard = JSON.parse(fs.readFileSync(boardPath, 'utf8'));
-      } catch (e) {}
-    }
-
+    // Initial handshake with lightweight room metadata (clients fetch full board via gzipped /api/data)
     const initialPayload = {
       type: 'init',
       clientId,
       boardId,
-      clients: getSanitizedClients(boardId),
-      board: currentBoard
+      version: getBoardMtime(boardId),
+      clients: getSanitizedClients(boardId)
     };
     res.write(`data: ${JSON.stringify(initialPayload)}\n\n`);
 
@@ -1854,22 +1858,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (type === 'board_update') {
-        if (data && typeof data === 'object') {
-          const targetFile = getBoardFilePath(boardId);
-          const tempFile = targetFile + '.tmp';
-          fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf8');
-          fs.renameSync(tempFile, targetFile);
-
-          if (boardId === 'main') {
-            try {
-              fs.writeFileSync(DATA_FILE + '.tmp', JSON.stringify(data, null, 2), 'utf8');
-              fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
-            } catch (e) {}
-          }
-        }
-        broadcastToOthersInBoard(senderId, boardId, 'board_update', data);
+        // Legacy endpoint: never allow unversioned board writes here; persistence must go through POST /api/data
+        const currentVer = getBoardMtime(boardId);
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ ok: true, version: getBoardMtime(boardId) }));
+        res.end(JSON.stringify({ ok: true, version: currentVer, ignoredLegacyWrite: true }));
         return;
       }
 

@@ -153,7 +153,7 @@ class StudioExtras {
   // 2. Recurring Cards Auto-Reset
   // --------------------------------------------------------------------------
   checkRecurringCards() {
-    if (!window.store || !window.store.data) return;
+    if (!window.store || !window.store.data || !window.store.hasLoadedFromServer) return;
     const cols = window.store.data.columns || [];
     if (cols.length < 2) return;
     const firstColId = cols[0].id;

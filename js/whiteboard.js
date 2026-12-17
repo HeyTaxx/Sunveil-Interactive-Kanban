@@ -1788,6 +1788,7 @@ class WhiteboardEngine {
     const card = window.store.getCard(this.cardId);
     if (card && card.mindmap) {
       card.mindmap.drawings = this.strokes;
+      card.updatedAt = Date.now();
       window.store.save();
     }
   }

@@ -287,13 +287,9 @@ class LiveShareEngine {
         this.collaborators = msg.clients;
         this.renderCollaborators();
       }
-      // If client joined an existing board from another device without local data:
-      if (msg.board && Array.isArray(msg.board.columns) && (!window.store.data || !window.store.data.columns || window.store.data.columns.length === 0)) {
-        window.store.data = msg.board;
-        window.store.hasLoadedFromServer = true;
-        window.store.isDirty = false;
-        if (msg.version) window.store.lastLoadedVersion = msg.version;
-        if (window.kanbanApp) window.kanbanApp.render();
+      // If server version is newer than what we loaded (or we haven't loaded yet), pull gzipped board cleanly
+      if (window.store && msg.version && (!window.store.hasLoadedFromServer || msg.version > (window.store.lastLoadedVersion || 0) + 50)) {
+        window.store.syncFromDisk(false);
       }
       return;
     }
@@ -314,49 +310,36 @@ class LiveShareEngine {
 
       const incomingBoard = msg.data;
       if (incomingBoard && Array.isArray(incomingBoard.columns) && Array.isArray(incomingBoard.cards)) {
-        // If this tab has unsaved local edits, smart-merge with incoming update instead of overwriting or discarding
+        // Legacy inline payload support
         if (window.store.isDirty) {
-          window.store.reconcileAndSync(incomingBoard);
+          window.store.reconcileAndSync(incomingBoard, msg.version || 0);
           return;
         }
-        // Update store memory + sync version timestamp so checkDiskVersion() doesn't re-fetch & spam toast!
         window.store.data = incomingBoard;
         window.store.hasLoadedFromServer = true;
         window.store.isDirty = false;
-        if (msg.version) {
-          window.store.lastLoadedVersion = msg.version;
-        } else {
-          window.store.lastLoadedVersion = Date.now();
-        }
+        window.store.lastLoadedVersion = msg.version || Date.now();
         window.store.saveToStorage();
-
-        // Refresh views seamlessly
         if (window.tabsManager && window.tabsManager.activeTabId === 'kanban-main') {
           if (window.kanbanApp) window.kanbanApp.render();
         } else if (window.tabsManager && window.mindmapApp) {
           const currentCardId = window.tabsManager.activeTabId;
           const card = window.store.getCard(currentCardId);
-          if (card) {
-            if (!card.mindmap || !Array.isArray(card.mindmap.nodes) || card.mindmap.nodes.length === 0) {
-              window.mindmapApp.loadCard(currentCardId);
-            } else {
-              window.mindmapApp.nodes = card.mindmap.nodes;
-              window.mindmapApp.connections = card.mindmap.connections || [];
-              window.mindmapApp.renderNodes();
-              window.mindmapApp.renderConnections();
-              if (window.whiteboard && card.mindmap.drawings) {
-                window.whiteboard.setCard(currentCardId, card.mindmap.drawings);
-              }
-            }
-          }
+          if (card) window.mindmapApp.loadCard(currentCardId, true);
         }
-
-        // Show subtle notification toast
-        const sender = this.collaborators.find(c => c.id === msg.senderId);
-        const name = sender ? sender.name : (window.i18n ? window.i18n.t('collaborator_generic') : 'Ein Teammitglied');
-        const updateMsg = window.i18n ? window.i18n.t('toast_board_updated_by', { name }) : `🔄 ${name} hat das Board aktualisiert`;
-        this.showToast(updateMsg);
+      } else if (window.store) {
+        // Lightweight SSE notification: fetch gzipped /api/data only when server version is newer
+        if (msg.version && window.store.lastLoadedVersion && msg.version <= window.store.lastLoadedVersion + 50) {
+          return;
+        }
+        window.store.syncFromDisk(true);
       }
+
+      // Show subtle notification toast
+      const sender = this.collaborators.find(c => c.id === msg.senderId);
+      const name = sender ? sender.name : (window.i18n ? window.i18n.t('collaborator_generic') : 'Ein Teammitglied');
+      const updateMsg = window.i18n ? window.i18n.t('toast_board_updated_by', { name }) : `🔄 ${name} hat das Board aktualisiert`;
+      this.showToast(updateMsg);
       return;
     }
 
