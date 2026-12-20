@@ -757,7 +757,7 @@
           </h3>
           <div class="mcp-header-badges">
             <span class="mcp-badge dot" data-i18n="mcp_badge_active">Server Active</span>
-            <span class="mcp-badge" data-i18n="mcp_badge_tools">10 Tools</span>
+            <span class="mcp-badge">20 Tools</span>
             <span class="mcp-badge" data-i18n="mcp_badge_sync">Live 2-Way Sync</span>
           </div>
         </div>
@@ -766,17 +766,44 @@
 
       <!-- Tab Navigation -->
       <div class="mcp-tab-nav">
-        <button class="active" data-mcp-tab="tab-mcp-claude" data-i18n="mcp_tab_claude">Claude Desktop</button>
-        <button data-mcp-tab="tab-mcp-ide" data-i18n="mcp_tab_ide">Antigravity / Cursor</button>
-        <button data-mcp-tab="tab-mcp-tools" data-i18n="mcp_tab_tools">Tools (10 Tools)</button>
+        <button class="active" data-mcp-tab="tab-mcp-http">Remote HTTP (Claude / IDEs)</button>
+        <button data-mcp-tab="tab-mcp-claude" data-i18n="mcp_tab_claude">Claude Desktop (Stdio)</button>
+        <button data-mcp-tab="tab-mcp-ide" data-i18n="mcp_tab_ide">Antigravity / Cursor (Stdio)</button>
+        <button data-mcp-tab="tab-mcp-tools">Tools (20 Tools)</button>
         <button data-mcp-tab="tab-mcp-test" data-i18n="mcp_tab_test">Live Test</button>
       </div>
 
       <!-- Tab Contents -->
       <div class="mcp-tab-body">
-        
+
+        <!-- Tab 0: Remote Streamable HTTP (Claude.ai, Claude Code, Cursor, Windsurf) -->
+        <div class="mcp-tab-panel active" id="tab-mcp-http">
+          <div class="mcp-desc-box">
+            Connect <strong>Claude</strong>, <strong>Claude Code</strong>, <strong>Cursor</strong>, or any Streamable HTTP MCP client directly to this server without local scripts.
+          </div>
+
+          <label class="form-label">MCP Streamable HTTP URL (with token for URL-only connectors):</label>
+          <div style="display:flex; gap:8px; margin-bottom:12px;">
+            <input type="text" class="form-input" id="mcp-http-url" readonly value="Loading..." style="font-family:monospace; font-size:12px; flex:1;">
+            <button class="btn btn-secondary" id="btn-copy-mcp-url" type="button">Copy URL</button>
+          </div>
+
+          <label class="form-label">MCP API Token (Bearer / X-MCP-Token):</label>
+          <div style="display:flex; gap:8px; margin-bottom:12px;">
+            <input type="text" class="form-input" id="mcp-bearer-token" readonly value="Loading..." style="font-family:monospace; font-size:12px; flex:1;">
+            <button class="btn btn-secondary" id="btn-copy-mcp-token" type="button">Copy Token</button>
+            <button class="btn btn-secondary" id="btn-rotate-mcp-token" type="button" title="Generate a new MCP token and invalidate the old file token">Rotate</button>
+          </div>
+
+          <label class="form-label">Claude Code CLI / HTTP Client Config:</label>
+          <div class="code-container">
+            <button class="btn-copy" id="btn-copy-http-config" data-i18n="btn_copy">Copy</button>
+            <pre id="code-http-config">Loading...</pre>
+          </div>
+        </div>
+
         <!-- Tab 1: Claude Desktop -->
-        <div class="mcp-tab-panel active" id="tab-mcp-claude">
+        <div class="mcp-tab-panel" id="tab-mcp-claude">
           <div class="mcp-desc-box" data-i18n="mcp_claude_desc">
             Copy this configuration into your <code>claude_desktop_config.json</code> to give Claude Desktop direct access to read, create, and organize your Kanban cards and mindmaps.
           </div>
@@ -786,14 +813,7 @@
           </div>
           <div class="code-container">
             <button class="btn-copy" id="btn-copy-claude-config" data-i18n="btn_copy">📋 Copy</button>
-            <pre id="code-claude-config">{
-  "mcpServers": {
-    "sunveil-kanban": {
-      "command": "node",
-      "args": ["/path/to/Sunveil-Interactive-Kanban/mcp-server.js"]
-    }
-  }
-}</pre>
+            <pre id="code-claude-config">Loading...</pre>
           </div>
           <p style="font-size:12px; color:var(--text-muted); line-height:1.5;" data-i18n="mcp_claude_tip">
             💡 <strong>Tip:</strong> Restart Claude Desktop after saving. Claude will instantly gain access to <code>kanban_get_board</code>, <code>kanban_create_card</code>, <code>kanban_move_card</code> and all mindmaps!
@@ -803,21 +823,12 @@
         <!-- Tab 2: Antigravity / Cursor / IDEs -->
         <div class="mcp-tab-panel" id="tab-mcp-ide">
           <div class="mcp-desc-box" data-i18n="mcp_ide_desc">
-            In <strong>Google Antigravity</strong>, <strong>Cursor</strong>, <strong>Cline</strong> or <strong>Windsurf</strong>, register the MCP server as a local stdio server.
+            In <strong>Google Antigravity</strong>, <strong>Cursor</strong>, <strong>Cline</strong> or <strong>Windsurf</strong>, paste this MCP server configuration directly.
           </div>
           <label class="form-label" data-i18n="mcp_config_path_label">MCP Server Configuration:</label>
           <div class="code-container">
             <button class="btn-copy" id="btn-copy-ide-config" data-i18n="btn_copy">📋 Copy</button>
-            <pre id="code-ide-config">{
-  "mcpServers": {
-    "sunveil-kanban": {
-      "command": "node",
-      "args": [
-        "/path/to/Sunveil-Interactive-Kanban/mcp-server.js"
-      ]
-    }
-  }
-}</pre>
+            <pre id="code-ide-config">Loading...</pre>
           </div>
           <p style="font-size:12px; color:var(--text-muted);" data-i18n="mcp_ide_tip">
             Zero external npm dependencies — boots in milliseconds using the Node.js standard library.

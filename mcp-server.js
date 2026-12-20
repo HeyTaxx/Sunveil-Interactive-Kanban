@@ -23,8 +23,24 @@ const DATA_FILE = path.join(DATA_DIR, 'kanban_data.json');
 const BOARDS_DIR = path.join(DATA_DIR, 'boards');
 const BOARDS_INDEX_FILE = path.join(DATA_DIR, 'boards_index.json');
 const REMOTE_CFG_FILE = path.join(DATA_DIR, 'remote_server.txt');
+const MCP_TOKEN_FILE = path.join(DATA_DIR, 'mcp_token.json');
 
 let cachedBearerToken = '';
+
+function detectMcpToken() {
+  if (process.env.SUNVEIL_MCP_TOKEN && process.env.SUNVEIL_MCP_TOKEN.trim()) {
+    return process.env.SUNVEIL_MCP_TOKEN.trim();
+  }
+  try {
+    if (fs.existsSync(MCP_TOKEN_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MCP_TOKEN_FILE, 'utf8'));
+      if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
+        return parsed.token.trim();
+      }
+    }
+  } catch (e) {}
+  return '';
+}
 
 function sanitizeBoardId(boardId) {
   if (boardId && typeof boardId === 'string') {
@@ -110,7 +126,7 @@ function detectRemoteServerUrl() {
   return '';
 }
 
-function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs = 4500, extraHeaders = {}) {
+function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs = 15000, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     try {
       const fullUrl = new URL(urlPath, baseUrl.endsWith('/') ? baseUrl : baseUrl + '/');
@@ -121,10 +137,13 @@ function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs =
         headers['Content-Type'] = 'application/json';
         headers['Content-Length'] = Buffer.byteLength(payload);
       }
-      if (process.env.SUNVEIL_MCP_TOKEN) {
-        headers['X-MCP-Token'] = process.env.SUNVEIL_MCP_TOKEN;
-      }
-      if (cachedBearerToken && !headers['Authorization']) {
+      const mcpToken = detectMcpToken();
+      if (mcpToken) {
+        headers['X-MCP-Token'] = mcpToken;
+        if (!headers['Authorization']) {
+          headers['Authorization'] = `Bearer ${mcpToken}`;
+        }
+      } else if (cachedBearerToken && !headers['Authorization']) {
         headers['Authorization'] = `Bearer ${cachedBearerToken}`;
       }
       const req = (isHttps ? https : http).request({
@@ -135,13 +154,14 @@ function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs =
         headers,
         timeout: timeoutMs
       }, (res) => {
-        let chunks = '';
-        res.on('data', d => { chunks += d; });
+        const chunks = [];
+        res.on('data', d => { chunks.push(d); });
         res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
           if (res.statusCode >= 200 && res.statusCode < 300) {
-            try { resolve(JSON.parse(chunks)); } catch (e) { resolve({ ok: true }); }
+            try { resolve(JSON.parse(text)); } catch (e) { resolve({ ok: true }); }
           } else {
-            const err = new Error(`HTTP ${res.statusCode}: ${chunks.slice(0, 160)}`);
+            const err = new Error(`HTTP ${res.statusCode}: ${text.slice(0, 200)}`);
             err.statusCode = res.statusCode;
             reject(err);
           }
@@ -158,7 +178,7 @@ function remoteHttpRequest(baseUrl, method, urlPath, bodyObj = null, timeoutMs =
 }
 
 async function ensureRemoteAuth(remoteUrl) {
-  if (cachedBearerToken || process.env.SUNVEIL_MCP_TOKEN) return;
+  if (cachedBearerToken || detectMcpToken()) return;
   if (!process.env.SUNVEIL_PASSWORD) return;
   try {
     const loginRes = await remoteHttpRequest(remoteUrl, 'POST', '/api/auth/login', {
@@ -917,18 +937,23 @@ function handleMessage(message) {
   const { id, method, params } = message || {};
 
   switch (method) {
-    case 'initialize':
+    case 'initialize': {
+      const supportedVersions = ['2025-06-18', '2025-03-26', '2024-11-05'];
+      const clientVersion = params && typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
+      const protocolVersion = supportedVersions.includes(clientVersion) ? clientVersion : '2025-03-26';
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          protocolVersion: '2024-11-05',
-          capabilities: { tools: {}, resources: {}, prompts: {} },
+          protocolVersion,
+          capabilities: { tools: { listChanged: false }, resources: {}, prompts: {} },
           serverInfo: { name: 'sunveil-kanban', version: '2.0.0' }
         }
       };
+    }
 
     case 'notifications/initialized':
+    case 'notifications/cancelled':
       return null;
 
     case 'ping':
@@ -1038,9 +1063,25 @@ async function handleMessageAsync(message) {
             arguments: args || {}
           });
           return { jsonrpc: '2.0', id, result: retryRes };
-        } catch (_) {}
+        } catch (retryErr) {
+          err = retryErr;
+        }
       }
-      // Fallback to local disk if remote server is unreachable
+      // Do NOT silently fall back to local disk on auth failure — tell the client clearly
+      if (err.statusCode === 401 || err.statusCode === 403) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          result: {
+            isError: true,
+            content: [{
+              type: 'text',
+              text: `Authentication failed (HTTP ${err.statusCode}) connecting to remote Sunveil server (${remoteUrl}). Set SUNVEIL_MCP_TOKEN (copy it from Sunveil UI -> MCP / AI) or SUNVEIL_PASSWORD in your MCP server env config.`
+            }]
+          }
+        };
+      }
+      // Fallback to local disk only if remote server is unreachable
     }
   }
 
@@ -1059,7 +1100,18 @@ async function handleMessageAsync(message) {
           }]
         }
       };
-    } catch (e) {}
+    } catch (err) {
+      if (err.statusCode === 401 || err.statusCode === 403) {
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: {
+            code: -32001,
+            message: `Authentication failed (HTTP ${err.statusCode}) reading from remote Sunveil server (${remoteUrl}). Set SUNVEIL_MCP_TOKEN or SUNVEIL_PASSWORD.`
+          }
+        };
+      }
+    }
   }
 
   return handleMessage(message);
@@ -1086,6 +1138,7 @@ if (require.main === module) {
 
 module.exports = {
   callTool,
+  handleMessage,
   getBoardData,
   saveBoardData,
   TOOLS,

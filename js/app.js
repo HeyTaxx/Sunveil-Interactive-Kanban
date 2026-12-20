@@ -314,24 +314,110 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnCloseMcp = document.getElementById('btn-close-mcp-modal');
   const btnCloseMcpFooter = document.getElementById('btn-close-mcp-modal-footer');
 
+  const refreshMcpModalConfig = async () => {
+    const origin = window.location.origin;
+    const isRemote = origin && /^https?:\/\//i.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(origin);
+
+    let tokenData = null;
+    try {
+      const res = await fetch('/api/mcp/token');
+      if (res.ok) tokenData = await res.json();
+    } catch (e) {}
+
+    const token = (tokenData && tokenData.token) || '';
+    const mcpUrl = (tokenData && tokenData.mcpUrl) || `${origin}/mcp`;
+    const mcpUrlWithToken = (tokenData && tokenData.mcpUrlWithToken) || (token ? `${origin}/mcp?token=${encodeURIComponent(token)}` : `${origin}/mcp`);
+    const localServerPath = (tokenData && tokenData.serverPath) || '';
+
+    const httpUrlInput = document.getElementById('mcp-http-url');
+    const tokenInput = document.getElementById('mcp-bearer-token');
+    const httpConfigEl = document.getElementById('code-http-config');
+    if (httpUrlInput) httpUrlInput.value = mcpUrlWithToken;
+    if (tokenInput) tokenInput.value = token || '(No auth required in local mode)';
+
+    const httpServerEntry = token
+      ? { url: mcpUrl, headers: { Authorization: `Bearer ${token}` } }
+      : { url: mcpUrl };
+    const httpJson = JSON.stringify({ mcpServers: { 'sunveil-kanban': httpServerEntry } }, null, 2);
+
+    if (httpConfigEl) {
+      const claudeCli = token
+        ? `claude mcp add --transport http sunveil-kanban "${mcpUrl}" --header "Authorization: Bearer ${token}"`
+        : `claude mcp add --transport http sunveil-kanban "${mcpUrl}"`;
+      httpConfigEl.textContent = `# Claude Code CLI:\n${claudeCli}\n\n# JSON Config (Cursor / Windsurf / Antigravity):\n${httpJson}`;
+    }
+
+    // Claude Desktop config: use npx mcp-remote on remote servers (zero local file path needed),
+    // or real local mcp-server.js path when running locally.
+    let claudeServerEntry;
+    if (isRemote || !localServerPath) {
+      const remoteArgs = ['-y', 'mcp-remote', mcpUrlWithToken];
+      if (/^http:\/\//i.test(mcpUrlWithToken)) remoteArgs.push('--allow-http');
+      claudeServerEntry = { command: 'npx', args: remoteArgs };
+    } else {
+      claudeServerEntry = { command: 'node', args: [localServerPath] };
+      if (tokenData && tokenData.authRequired) {
+        claudeServerEntry.env = { SUNVEIL_SERVER_URL: origin };
+        if (token) claudeServerEntry.env.SUNVEIL_MCP_TOKEN = token;
+      }
+    }
+
+    // IDE config (Antigravity / Cursor / Windsurf): native Streamable HTTP when remote, real local path when local
+    const ideServerEntry = (isRemote || !localServerPath) ? httpServerEntry : claudeServerEntry;
+
+    const claudeCodeEl = document.getElementById('code-claude-config');
+    const ideCodeEl = document.getElementById('code-ide-config');
+    if (claudeCodeEl) claudeCodeEl.textContent = JSON.stringify({ mcpServers: { 'sunveil-kanban': claudeServerEntry } }, null, 2);
+    if (ideCodeEl) ideCodeEl.textContent = JSON.stringify({ mcpServers: { 'sunveil-kanban': ideServerEntry } }, null, 2);
+  };
+
   if (btnOpenMcp && mcpModal) {
     btnOpenMcp.addEventListener('click', () => {
-      // Populate MCP JSON config with live server URL when running on LAN/Proxmox
-      const origin = window.location.origin;
-      const isRemote = origin && /^https?:\/\//i.test(origin) && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(origin);
-      const serverEntry = {
-        command: 'node',
-        args: ['/path/to/Sunveil-Interactive-Kanban/mcp-server.js']
-      };
-      if (isRemote) {
-        serverEntry.env = { SUNVEIL_SERVER_URL: origin };
-      }
-      const formattedCfg = JSON.stringify({ mcpServers: { 'sunveil-kanban': serverEntry } }, null, 2);
-      const claudeCodeEl = document.getElementById('code-claude-config');
-      const ideCodeEl = document.getElementById('code-ide-config');
-      if (claudeCodeEl) claudeCodeEl.textContent = formattedCfg;
-      if (ideCodeEl) ideCodeEl.textContent = formattedCfg;
       mcpModal.style.display = 'flex';
+      refreshMcpModalConfig();
+    });
+  }
+
+  const btnCopyMcpUrl = document.getElementById('btn-copy-mcp-url');
+  if (btnCopyMcpUrl) {
+    btnCopyMcpUrl.addEventListener('click', () => {
+      const val = (document.getElementById('mcp-http-url') || {}).value || '';
+      window.copyTextToClipboard(val).then(() => showGlobalToast('MCP URL copied')).catch(() => {});
+    });
+  }
+
+  const btnCopyMcpToken = document.getElementById('btn-copy-mcp-token');
+  if (btnCopyMcpToken) {
+    btnCopyMcpToken.addEventListener('click', () => {
+      const val = (document.getElementById('mcp-bearer-token') || {}).value || '';
+      window.copyTextToClipboard(val).then(() => showGlobalToast('MCP token copied')).catch(() => {});
+    });
+  }
+
+  const btnRotateMcpToken = document.getElementById('btn-rotate-mcp-token');
+  if (btnRotateMcpToken) {
+    btnRotateMcpToken.addEventListener('click', async () => {
+      try {
+        const res = await fetch('/api/mcp/token/rotate', { method: 'POST' });
+        if (res.ok) {
+          await refreshMcpModalConfig();
+          showGlobalToast('MCP token rotated');
+        }
+      } catch (e) {
+        showGlobalToast('Failed to rotate MCP token');
+      }
+    });
+  }
+
+  const btnCopyHttpConfig = document.getElementById('btn-copy-http-config');
+  if (btnCopyHttpConfig) {
+    btnCopyHttpConfig.addEventListener('click', () => {
+      const code = (document.getElementById('code-http-config') || {}).textContent || '';
+      window.copyTextToClipboard(code).then(() => {
+        btnCopyHttpConfig.textContent = window.i18n ? window.i18n.t('btn_copied') : 'Copied!';
+        showGlobalToast('HTTP MCP configuration copied');
+        setTimeout(() => { btnCopyHttpConfig.textContent = window.i18n ? window.i18n.t('btn_copy') : 'Copy'; }, 2000);
+      }).catch(() => {});
     });
   }
 

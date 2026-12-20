@@ -73,6 +73,7 @@ const DATA_DIR = path.join(BASE_DIR, 'data');
 const BOARDS_DIR = path.join(DATA_DIR, 'boards');
 const BOARDS_INDEX_FILE = path.join(DATA_DIR, 'boards_index.json');
 const AUTH_FILE = path.join(DATA_DIR, 'server_auth.json');
+const MCP_TOKEN_FILE = path.join(DATA_DIR, 'mcp_token.json');
 const ERROR_LOG_FILE = path.join(DATA_DIR, 'sunveil-errors.log');
 const BACKUPS_DIR = path.join(DATA_DIR, 'backups');
 const SHARE_TOKENS_FILE = path.join(DATA_DIR, 'share_tokens.json');
@@ -493,24 +494,104 @@ function createSession(ip) {
   return token;
 }
 
-function validateSession(req) {
+function timingSafeTokenMatch(provided, expected) {
+  if (!provided || !expected) return false;
+  try {
+    const a = Buffer.from(String(provided), 'utf8');
+    const b = Buffer.from(String(expected), 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch (e) {
+    return false;
+  }
+}
+
+function getMcpTokens() {
+  const tokens = [];
+  if (process.env.SUNVEIL_MCP_TOKEN && process.env.SUNVEIL_MCP_TOKEN.trim()) {
+    tokens.push(process.env.SUNVEIL_MCP_TOKEN.trim());
+  }
+  try {
+    if (fs.existsSync(MCP_TOKEN_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MCP_TOKEN_FILE, 'utf8'));
+      if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
+        tokens.push(parsed.token.trim());
+      }
+    }
+  } catch (e) {}
+  return tokens;
+}
+
+function getOrCreateMcpToken() {
+  if (process.env.SUNVEIL_MCP_TOKEN && process.env.SUNVEIL_MCP_TOKEN.trim()) {
+    return { token: process.env.SUNVEIL_MCP_TOKEN.trim(), source: 'env', createdAt: null };
+  }
+  try {
+    if (fs.existsSync(MCP_TOKEN_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(MCP_TOKEN_FILE, 'utf8'));
+      if (parsed && typeof parsed.token === 'string' && parsed.token.trim()) {
+        return { token: parsed.token.trim(), source: 'file', createdAt: parsed.createdAt || null };
+      }
+    }
+  } catch (e) {}
+  return rotateMcpToken();
+}
+
+function rotateMcpToken() {
+  const token = 'sv_mcp_' + crypto.randomBytes(24).toString('hex');
+  const record = { token, createdAt: Date.now() };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const tmp = MCP_TOKEN_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(record, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmp, MCP_TOKEN_FILE);
+  } catch (err) {
+    console.error('Failed to persist MCP token:', err.message);
+  }
+  return { token, source: 'file', createdAt: record.createdAt };
+}
+
+function extractMcpTokenFromRequest(req, parsedUrl = null) {
+  if (req.headers['x-mcp-token']) {
+    return String(req.headers['x-mcp-token']).trim();
+  }
+  if (req.headers.authorization) {
+    const parts = String(req.headers.authorization).trim().split(/\s+/);
+    if (parts.length === 2 && /^(Bearer|Token)$/i.test(parts[0])) {
+      return parts[1].trim();
+    }
+  }
+  if (parsedUrl && parsedUrl.searchParams) {
+    const qToken = parsedUrl.searchParams.get('token') || parsedUrl.searchParams.get('api_key');
+    if (qToken) return qToken.trim();
+  }
+  return '';
+}
+
+function isValidMcpToken(req, parsedUrl = null) {
+  const provided = extractMcpTokenFromRequest(req, parsedUrl);
+  if (!provided) return false;
+  const validTokens = getMcpTokens();
+  for (const expected of validTokens) {
+    if (timingSafeTokenMatch(provided, expected)) return true;
+  }
+  return false;
+}
+
+function validateSession(req, parsedUrl = null) {
   // If no password configured and not in server mode, everything is authenticated
   if (!isAuthRequired()) return true;
 
-  // 1. Check optional static MCP token header (for AI agents)
-  if (process.env.SUNVEIL_MCP_TOKEN && req.headers['x-mcp-token']) {
-    const provided = Buffer.from(String(req.headers['x-mcp-token']));
-    const expected = Buffer.from(String(process.env.SUNVEIL_MCP_TOKEN));
-    if (provided.length === expected.length && crypto.timingSafeEqual(provided, expected)) {
-      return true;
-    }
+  // 1. Check static MCP token (X-MCP-Token, Authorization: Bearer, or ?token= on MCP routes)
+  if (isValidMcpToken(req, parsedUrl)) {
+    return true;
   }
 
   // 2. Check HTTP-only cookie
   const cookies = parseCookies(req.headers.cookie);
   let token = cookies.sunveil_session;
 
-  // 2. Check Authorization header (Bearer <token>)
+  // 3. Check Authorization header (Bearer <session-token>)
   if (!token && req.headers.authorization) {
     const parts = req.headers.authorization.split(' ');
     if (parts.length === 2 && (parts[0] === 'Bearer' || parts[0] === 'Token')) {
@@ -518,7 +599,7 @@ function validateSession(req) {
     }
   }
 
-  // 3. Check X-Session-Token header
+  // 4. Check X-Session-Token header
   if (!token && req.headers['x-session-token']) {
     token = req.headers['x-session-token'];
   }
@@ -757,16 +838,21 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 2. Cross-Site Protection: Verify Origin & Sec-Fetch-Site
+  const parsedUrl = new URL(req.url, `http://${hostHeader || '127.0.0.1'}`);
+  let pathname = decodeURIComponent(parsedUrl.pathname);
+  const isMcpRoute = pathname === '/mcp' || pathname === '/mcp/' || pathname === '/api/mcp';
+
+  // 2. Cross-Site Protection: Verify Origin & Sec-Fetch-Site (MCP routes use explicit token auth)
   const origin = req.headers.origin;
-  if (!isAllowedOrigin(origin)) {
+  const originAllowed = isAllowedOrigin(origin);
+  if (!originAllowed && !isMcpRoute) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('403 Forbidden: Cross-origin access from external websites is blocked.');
     return;
   }
 
   const fetchSite = req.headers['sec-fetch-site'];
-  if (fetchSite === 'cross-site') {
+  if (fetchSite === 'cross-site' && !isMcpRoute) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('403 Forbidden: Cross-site request rejected.');
     return;
@@ -778,12 +864,18 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
-  // Strict CORS: Only echo verified origins
-  if (origin && isAllowedOrigin(origin)) {
+  // Strict CORS: Echo verified origins with credentials; allow token-authenticated MCP routes without credentials
+  if (origin && originAllowed) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Client-ID, X-Board-ID, X-Session-Token');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Client-ID, X-Board-ID, X-Session-Token, X-MCP-Token, Mcp-Session-Id, MCP-Protocol-Version, Accept');
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
+  } else if (origin && isMcpRoute) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-MCP-Token, Mcp-Session-Id, MCP-Protocol-Version, Accept');
+    res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id');
   }
 
   if (req.method === 'OPTIONS') {
@@ -795,15 +887,12 @@ const server = http.createServer(async (req, res) => {
   // Update Heartbeat on valid requests
   lastHeartbeat = Date.now();
 
-  const parsedUrl = new URL(req.url, `http://${hostHeader || '127.0.0.1'}`);
-  let pathname = decodeURIComponent(parsedUrl.pathname);
-
   // --------------------------------------------------------------------------
-  // Authentication & Session Guard for Protected API Routes
+  // Authentication & Session Guard for Protected API & MCP Routes
   // --------------------------------------------------------------------------
   const isAuthRoute = pathname.startsWith('/api/auth/');
   const isPublicRoute = pathname === '/api/ping' || pathname === '/api/log';
-  const isApiRoute = pathname.startsWith('/api/');
+  const isApiRoute = pathname.startsWith('/api/') || isMcpRoute;
 
   // Allow Read-Only access to /api/data and /api/version with a valid board share token
   const shareTokenParam = parsedUrl.searchParams.get('share') || req.headers['x-share-token'];
@@ -811,11 +900,15 @@ const server = http.createServer(async (req, res) => {
   const isValidReadOnlyShare = (req.method === 'GET' && (pathname === '/api/data' || pathname === '/api/version') && isValidShareToken(shareBoardParam, shareTokenParam));
 
   if (isApiRoute && !isAuthRoute && !isPublicRoute && !isValidReadOnlyShare) {
-    if (isAuthRequired() && !validateSession(req)) {
+    // Allow query ?token= only on MCP routes; other API routes use cookies/headers
+    const sessionOk = isMcpRoute ? validateSession(req, parsedUrl) : validateSession(req);
+    if (isAuthRequired() && !sessionOk) {
       res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         error: 'UNAUTHORIZED',
-        message: 'Authentication required. Please log in.',
+        message: isMcpRoute
+          ? 'MCP authentication required. Provide Authorization: Bearer <token>, X-MCP-Token header, or ?token=<token>.'
+          : 'Authentication required. Please log in.',
         authRequired: true
       }));
       return;
@@ -1603,13 +1696,149 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 6. API: MCP HTTP endpoint
-  if (pathname === '/api/mcp' && req.method === 'POST') {
+  // 6a. API: MCP Token Management (authenticated admin session)
+  if (pathname === '/api/mcp/token' && req.method === 'GET') {
+    const info = getOrCreateMcpToken();
+    const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    const baseUrl = `${proto}://${hostHeader}`;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      token: info.token,
+      source: info.source,
+      authRequired: isAuthRequired(),
+      mcpUrl: `${baseUrl}/mcp`,
+      mcpUrlWithToken: `${baseUrl}/mcp?token=${encodeURIComponent(info.token)}`,
+      serverPath: path.join(BASE_DIR, 'mcp-server.js')
+    }));
+    return;
+  }
+
+  if (pathname === '/api/mcp/token/rotate' && req.method === 'POST') {
+    const rotated = rotateMcpToken();
+    const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+    const baseUrl = `${proto}://${hostHeader}`;
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({
+      token: rotated.token,
+      source: rotated.source,
+      envOverrideActive: !!(process.env.SUNVEIL_MCP_TOKEN && process.env.SUNVEIL_MCP_TOKEN.trim()),
+      mcpUrl: `${baseUrl}/mcp`,
+      mcpUrlWithToken: `${baseUrl}/mcp?token=${encodeURIComponent(rotated.token)}`
+    }));
+    return;
+  }
+
+  // 6b. MCP Streamable HTTP Endpoint (/mcp) & Dual-Mode /api/mcp (JSON-RPC 2.0 + Legacy { tool, arguments })
+  if ((pathname === '/mcp' || pathname === '/mcp/') && req.method === 'GET') {
+    const accept = String(req.headers.accept || '');
+    if (accept.includes('text/event-stream')) {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no'
+      });
+      res.write(': connected\n\n');
+      const keepalive = setInterval(() => {
+        try { res.write(': keepalive\n\n'); } catch (e) {}
+      }, 20000);
+      req.on('close', () => clearInterval(keepalive));
+      return;
+    }
+    res.writeHead(405, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Allow': 'POST, GET, DELETE, OPTIONS'
+    });
+    res.end(JSON.stringify({
+      name: 'sunveil-kanban',
+      transport: 'streamable-http',
+      endpoint: '/mcp',
+      hint: 'Send MCP JSON-RPC 2.0 requests via POST /mcp (with Authorization: Bearer <token> or ?token=<token>).'
+    }));
+    return;
+  }
+
+  if ((pathname === '/mcp' || pathname === '/mcp/') && req.method === 'DELETE') {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  if ((pathname === '/mcp' || pathname === '/mcp/' || pathname === '/api/mcp') && req.method === 'POST') {
+    const readOnlyTools = new Set(['kanban_list_boards', 'kanban_get_board', 'kanban_list_columns', 'kanban_list_cards', 'kanban_get_card']);
+    const notifyBoardMutation = (toolName, toolArgs) => {
+      if (!toolName || readOnlyTools.has(toolName)) return;
+      try {
+        const targetBoardId = (toolArgs && toolArgs.boardId) || 'main';
+        broadcastLiveEvent({
+          type: 'board_update',
+          senderId: 'mcp-ai',
+          boardId: targetBoardId,
+          version: getBoardMtime(targetBoardId)
+        }, null, targetBoardId);
+      } catch (e) {}
+    };
+
     try {
       const body = await readBody(req, 5 * 1024 * 1024);
       const payload = JSON.parse(body);
-      const { tool, arguments: args } = payload;
 
+      // Standard MCP JSON-RPC 2.0 (single message or batch)
+      const isJsonRpc = Array.isArray(payload) || (payload && (payload.jsonrpc === '2.0' || typeof payload.method === 'string'));
+      if (isJsonRpc) {
+        const mcpMod = getMcp();
+        const processOne = (msg) => {
+          if (!msg || typeof msg !== 'object') {
+            return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+          }
+          if (msg.method === 'tools/call') {
+            const tName = msg.params && msg.params.name;
+            const tArgs = (msg.params && msg.params.arguments) || {};
+            if (!tName || !ALLOWED_MCP_TOOLS.has(tName)) {
+              return {
+                jsonrpc: '2.0',
+                id: msg.id !== undefined ? msg.id : null,
+                result: { isError: true, content: [{ type: 'text', text: `Invalid or unallowed MCP tool: '${tName}'.` }] }
+              };
+            }
+            const resObj = mcpMod.handleMessage(msg);
+            notifyBoardMutation(tName, tArgs);
+            return resObj;
+          }
+          return mcpMod.handleMessage(msg);
+        };
+
+        const sessionId = req.headers['mcp-session-id'] || crypto.randomUUID();
+        const respHeaders = {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Mcp-Session-Id': sessionId
+        };
+
+        if (Array.isArray(payload)) {
+          const responses = payload.map(processOne).filter(r => r !== null && r !== undefined);
+          if (responses.length === 0) {
+            res.writeHead(202, { 'Mcp-Session-Id': sessionId });
+            res.end();
+            return;
+          }
+          res.writeHead(200, respHeaders);
+          res.end(JSON.stringify(responses));
+          return;
+        }
+
+        const singleResp = processOne(payload);
+        if (singleResp === null || singleResp === undefined) {
+          res.writeHead(202, { 'Mcp-Session-Id': sessionId });
+          res.end();
+          return;
+        }
+        res.writeHead(200, respHeaders);
+        res.end(JSON.stringify(singleResp));
+        return;
+      }
+
+      // Legacy REST-style /api/mcp ({ tool, arguments }) used by browser Live Test & stdio proxy
+      const { tool, arguments: args } = payload || {};
       if (!tool || !ALLOWED_MCP_TOOLS.has(tool)) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: `Invalid or unallowed MCP tool: '${tool}'.` }));
@@ -1617,27 +1846,18 @@ const server = http.createServer(async (req, res) => {
       }
 
       const result = getMcp().callTool(tool, args || {});
-
-      // Broadcast lightweight live board update over SSE whenever an MCP tool mutates the board
-      const readOnlyTools = new Set(['kanban_list_boards', 'kanban_get_board', 'kanban_list_columns', 'kanban_list_cards', 'kanban_get_card']);
-      if (!readOnlyTools.has(tool)) {
-        try {
-          const targetBoardId = (args && args.boardId) || 'main';
-          broadcastLiveEvent({
-            type: 'board_update',
-            senderId: 'mcp-ai',
-            boardId: targetBoardId,
-            version: getBoardMtime(targetBoardId)
-          }, null, targetBoardId);
-        } catch (e) {}
-      }
+      notifyBoardMutation(tool, args);
 
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(result));
     } catch (err) {
       const status = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
-      res.writeHead(status, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: err.message }));
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32700, message: err.message }
+      }));
     }
     return;
   }
@@ -2077,7 +2297,7 @@ function startServer(portToTry) {
     console.log(`  🛡️ Auth Protection: ${isAuthRequired() ? 'ACTIVE (Password/Session protected)' : 'Optional (Local Mode)'}`);
     console.log(`  🔗 Local Access:    ${appUrl}`);
     console.log(`  👥 Network/Server:  ${shareUrl}`);
-    console.log(`  🤖 MCP Endpoint:    http://127.0.0.1:${port}/api/mcp`);
+    console.log(`  🤖 MCP Endpoint:    http://127.0.0.1:${port}/mcp (Streamable HTTP)`);
     console.log(`=======================================================`);
 
     // Auto-Shutdown Watchdog & Offline-Fallback Remote Reconnect Sync (desktop mode only)
