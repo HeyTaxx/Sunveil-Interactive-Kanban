@@ -57,6 +57,15 @@ class SunveilFeatures {
     const btnClose = document.getElementById('btn-close-card-drawer');
     if (btnClose) btnClose.addEventListener('click', close);
 
+    let drawerRenderTimer = null;
+    const scheduleKanbanRender = () => {
+      clearTimeout(drawerRenderTimer);
+      drawerRenderTimer = setTimeout(() => {
+        drawerRenderTimer = null;
+        if (window.kanbanApp) window.kanbanApp.render();
+      }, 220);
+    };
+
     const bindInput = (id, field, evt = 'input') => {
       const el = document.getElementById(id);
       if (!el) return;
@@ -64,13 +73,29 @@ class SunveilFeatures {
         if (!this.activeDrawerCardId) return;
         const val = el.value;
         if (field === 'title') {
-          window.store.updateCardTitle(this.activeDrawerCardId, val.trim() || 'Untitled');
+          const nextTitle = val.trim() || 'Untitled';
+          window.store.updateCardTitle(this.activeDrawerCardId, nextTitle);
+          // Update visible card title DOM in-place instead of rebuilding the whole board on every keystroke
+          const cardEl = document.querySelector(`.kanban-card[data-card-id="${this.activeDrawerCardId}"] .card-title-text`);
+          if (cardEl && document.activeElement !== cardEl) {
+            cardEl.textContent = nextTitle;
+          }
+          if (window.tabsManager) window.tabsManager.updateTabTitle(this.activeDrawerCardId, nextTitle);
         } else if (field === 'columnId') {
           window.store.moveCard(this.activeDrawerCardId, val, 0);
+          if (window.kanbanApp) window.kanbanApp.render();
         } else {
           window.store.updateCardMeta(this.activeDrawerCardId, { [field]: val });
+          if (field === 'description') {
+            // Description is not rendered on board cards — skip board DOM rebuild while typing
+            return;
+          }
+          if (evt === 'input') {
+            scheduleKanbanRender();
+          } else if (window.kanbanApp) {
+            window.kanbanApp.render();
+          }
         }
-        if (window.kanbanApp) window.kanbanApp.render();
       });
     };
 

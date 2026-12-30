@@ -36,25 +36,8 @@
 })();
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Subscribe to store saves to update the status indicator
+  // Status indicator is updated directly by DataStore to avoid conflicting DOM mutations
   const saveStatusText = document.querySelector('#save-status .status-text');
-  const saveStatusDot = document.querySelector('#save-status .status-dot');
-
-  let statusTimeout;
-  window.store.subscribe(() => {
-    if (saveStatusText && saveStatusDot) {
-      saveStatusText.textContent = window.i18n ? window.i18n.t('status_saving') : 'Speichere...';
-      saveStatusDot.style.background = '#f59e0b';
-      saveStatusDot.style.boxShadow = '0 0 6px #f59e0b';
-
-      clearTimeout(statusTimeout);
-      statusTimeout = setTimeout(() => {
-        saveStatusText.textContent = window.i18n ? window.i18n.t('status_saved') : 'Gespeichert';
-        saveStatusDot.style.background = '#10b981';
-        saveStatusDot.style.boxShadow = '0 0 6px #10b981';
-      }, 400);
-    }
-  });
 
   // Language selector events
   const langBtn = document.getElementById('btn-lang-selector');

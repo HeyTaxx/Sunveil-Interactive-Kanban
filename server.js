@@ -71,6 +71,7 @@ const isServerMode = process.env.SUNVEIL_SERVER === 'true' ||
 const BASE_DIR = __dirname;
 const DATA_DIR = path.join(BASE_DIR, 'data');
 const BOARDS_DIR = path.join(DATA_DIR, 'boards');
+const ASSETS_DIR = path.join(DATA_DIR, 'assets');
 const BOARDS_INDEX_FILE = path.join(DATA_DIR, 'boards_index.json');
 const AUTH_FILE = path.join(DATA_DIR, 'server_auth.json');
 const MCP_TOKEN_FILE = path.join(DATA_DIR, 'mcp_token.json');
@@ -83,6 +84,9 @@ const DATA_FILE = path.join(DATA_DIR, 'kanban_data.json'); // Legacy & fallback 
 
 if (!fs.existsSync(BACKUPS_DIR)) {
   try { fs.mkdirSync(BACKUPS_DIR, { recursive: true }); } catch (e) {}
+}
+if (!fs.existsSync(ASSETS_DIR)) {
+  try { fs.mkdirSync(ASSETS_DIR, { recursive: true }); } catch (e) {}
 }
 
 function readJSONSafe(filePath, fallback) {
@@ -160,6 +164,94 @@ let lastBoardWriteAt = 0;
 let lastHourlyBackupAt = 0;
 const ROLLING_BACKUP_INTERVAL_MS = 30 * 1000; // Every 30 seconds while actively editing
 const SHRINK_BACKUP_COOLDOWN_MS = 0;          // Always snapshot immediately before any shrink
+const boardMetricsCache = new Map();
+let asyncBackupInFlight = false;
+let legacyMirrorInFlight = false;
+let legacyMirrorPendingBody = null;
+
+function createBackupSnapshotAsync(label = 'autosave') {
+  if (asyncBackupInFlight) return;
+  asyncBackupInFlight = true;
+  setImmediate(async () => {
+    try {
+      if (!fs.existsSync(BACKUPS_DIR)) fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23);
+      const safeLabel = label.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'auto';
+      const id = `backup-${stamp}-${safeLabel}`;
+      const boards = {};
+      if (fs.existsSync(BOARDS_DIR)) {
+        const files = await fs.promises.readdir(BOARDS_DIR);
+        for (const f of files) {
+          if (f.endsWith('.json')) {
+            const bId = f.replace(/\.json$/, '');
+            try {
+              const raw = await fs.promises.readFile(path.join(BOARDS_DIR, f), 'utf8');
+              boards[bId] = JSON.parse(raw);
+            } catch (e) {
+              boards[bId] = null;
+            }
+          }
+        }
+      }
+      const payload = {
+        id,
+        createdAt: Date.now(),
+        label: safeLabel,
+        boardsIndex: readJSONSafe(BOARDS_INDEX_FILE, []),
+        boards
+      };
+      const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+      const gz = await new Promise((resolve, reject) => {
+        zlib.gzip(jsonBuf, (err, out) => (err ? reject(err) : resolve(out)));
+      });
+      const finalFile = path.join(BACKUPS_DIR, `${id}.json.gz`);
+      const tmpFile = finalFile + '.tmp';
+      await fs.promises.writeFile(tmpFile, gz);
+      await fs.promises.rename(tmpFile, finalFile);
+
+      const allFiles = (await fs.promises.readdir(BACKUPS_DIR)).filter(f => f.endsWith('.json.gz')).sort().reverse();
+      const autosaves = allFiles.filter(f => f.endsWith('-autosave.json.gz'));
+      const hourly = allFiles.filter(f => f.endsWith('-hourly.json.gz'));
+      const daily = allFiles.filter(f => f.endsWith('-daily.json.gz'));
+      const safety = allFiles.filter(f =>
+        !f.endsWith('-autosave.json.gz') &&
+        !f.endsWith('-hourly.json.gz') &&
+        !f.endsWith('-daily.json.gz')
+      );
+      const toDelete = [
+        ...autosaves.slice(200),
+        ...hourly.slice(72),
+        ...daily.slice(30),
+        ...safety.slice(100)
+      ];
+      for (const old of toDelete) {
+        try { await fs.promises.unlink(path.join(BACKUPS_DIR, old)); } catch (e) {}
+      }
+    } catch (e) {
+      appendErrorLog('SERVER', 'ERROR', 'Async backup snapshot failed: ' + e.message);
+    } finally {
+      asyncBackupInFlight = false;
+    }
+  });
+}
+
+function mirrorMainBoardLegacyAsync(body) {
+  legacyMirrorPendingBody = body;
+  if (legacyMirrorInFlight) return;
+  legacyMirrorInFlight = true;
+  const runNext = async () => {
+    while (legacyMirrorPendingBody !== null) {
+      const nextBody = legacyMirrorPendingBody;
+      legacyMirrorPendingBody = null;
+      try {
+        await fs.promises.writeFile(DATA_FILE + '.tmp', nextBody, 'utf8');
+        await fs.promises.rename(DATA_FILE + '.tmp', DATA_FILE);
+      } catch (e) {}
+    }
+    legacyMirrorInFlight = false;
+  };
+  setImmediate(runNext);
+}
 
 function countBoardMetrics(boardObj) {
   const cols = Array.isArray(boardObj && boardObj.columns) ? boardObj.columns : [];
@@ -178,20 +270,27 @@ function checkAndBackupBeforeWrite(targetFile, incomingParsed, incomingByteLen) 
   try {
     if (!fs.existsSync(targetFile)) return;
     const now = Date.now();
-    const oldRaw = fs.readFileSync(targetFile, 'utf8');
-    const oldByteLen = Buffer.byteLength(oldRaw, 'utf8');
-    let isShrink = oldByteLen > 500 && incomingByteLen < oldByteLen * 0.95;
-
-    if (!isShrink) {
+    let oldM = boardMetricsCache.get(targetFile);
+    if (!oldM) {
+      const oldRaw = fs.readFileSync(targetFile, 'utf8');
+      const oldByteLen = Buffer.byteLength(oldRaw, 'utf8');
       try {
         const oldParsed = JSON.parse(oldRaw);
-        const oldM = countBoardMetrics(oldParsed);
-        const newM = countBoardMetrics(incomingParsed);
-        if (newM.colCount < oldM.colCount || newM.cardCount < oldM.cardCount || newM.mindmapItems < oldM.mindmapItems) {
-          isShrink = true;
-        }
-      } catch (e) {}
+        oldM = { byteLen: oldByteLen, ...countBoardMetrics(oldParsed) };
+      } catch (e) {
+        oldM = { byteLen: oldByteLen, colCount: 0, cardCount: 0, mindmapItems: 0 };
+      }
     }
+    const newM = { byteLen: incomingByteLen, ...countBoardMetrics(incomingParsed) };
+    let isShrink = oldM.byteLen > 500 && incomingByteLen < oldM.byteLen * 0.95;
+
+    if (!isShrink) {
+      if (newM.colCount < oldM.colCount || newM.cardCount < oldM.cardCount || newM.mindmapItems < oldM.mindmapItems) {
+        isShrink = true;
+      }
+    }
+
+    boardMetricsCache.set(targetFile, newM);
 
     if (isShrink && (now - lastShrinkBackupAt >= SHRINK_BACKUP_COOLDOWN_MS)) {
       lastShrinkBackupAt = now;
@@ -202,7 +301,7 @@ function checkAndBackupBeforeWrite(targetFile, incomingParsed, incomingByteLen) 
 
     if (now - lastRollingBackupAt >= ROLLING_BACKUP_INTERVAL_MS) {
       lastRollingBackupAt = now;
-      createBackupSnapshot('autosave');
+      createBackupSnapshotAsync('autosave');
     }
   } catch (e) {
     appendErrorLog('SERVER', 'WARN', 'Pre-write backup check failed: ' + e.message);
@@ -336,6 +435,157 @@ if (fs.existsSync(DATA_FILE) && !fs.existsSync(mainBoardFile)) {
 if (!fs.existsSync(BOARDS_INDEX_FILE)) {
   saveBoardsIndex(getBoardsIndex());
 }
+
+// --------------------------------------------------------------------------
+// Content-Addressed Binary Image Asset Storage (keeps board JSONs <100 KB)
+// --------------------------------------------------------------------------
+const ASSET_MIME_TO_EXT = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/bmp': 'bmp',
+  'image/avif': 'avif',
+  'image/svg+xml': 'svg'
+};
+
+const ASSET_EXT_TO_MIME = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  bmp: 'image/bmp',
+  avif: 'image/avif',
+  svg: 'image/svg+xml'
+};
+
+const MAX_ASSET_BYTES = 50 * 1024 * 1024;
+const SAFE_ASSET_NAME_RE = /^img-[a-f0-9]{16,64}\.(png|jpg|jpeg|webp|gif|bmp|avif|svg)$/i;
+
+function saveDataUrlImageAsset(dataUrl) {
+  if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return null;
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = dataUrl.slice(0, commaIdx);
+  const metaMatch = header.match(/^data:(image\/[a-z0-9.+-]+);base64$/i);
+  if (!metaMatch) return null;
+
+  const mime = metaMatch[1].toLowerCase();
+  const ext = ASSET_MIME_TO_EXT[mime];
+  if (!ext) return null;
+
+  const b64 = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+  if (!b64) return null;
+  const buf = Buffer.from(b64, 'base64');
+  if (!buf.length || buf.length > MAX_ASSET_BYTES) return null;
+
+  const hash = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 24);
+  const filename = `img-${hash}.${ext}`;
+  const fullPath = path.join(ASSETS_DIR, filename);
+
+  if (!fs.existsSync(ASSETS_DIR)) {
+    fs.mkdirSync(ASSETS_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(fullPath)) {
+    const tmp = `${fullPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, buf);
+    fs.renameSync(tmp, fullPath);
+  }
+  return { url: `/api/assets/${filename}`, filename, bytes: buf.length, mime };
+}
+
+function externalizeBoardAssets(boardObj) {
+  const replacements = [];
+  if (!boardObj || !Array.isArray(boardObj.cards)) {
+    return { changed: false, extractedCount: 0, replacements };
+  }
+
+  for (const card of boardObj.cards) {
+    if (!card || typeof card !== 'object') continue;
+    if (typeof card.coverImage === 'string' && card.coverImage.startsWith('data:image/')) {
+      try {
+        const saved = saveDataUrlImageAsset(card.coverImage);
+        if (saved) {
+          card.coverImage = saved.url;
+          replacements.push({ cardId: card.id, field: 'coverImage', url: saved.url });
+        }
+      } catch (e) {
+        appendErrorLog('SERVER', 'WARN', 'Cover image externalization failed: ' + e.message);
+      }
+    }
+    if (card.mindmap && Array.isArray(card.mindmap.nodes)) {
+      for (const node of card.mindmap.nodes) {
+        if (!node || typeof node !== 'object') continue;
+        if (typeof node.imgSrc === 'string' && node.imgSrc.startsWith('data:image/')) {
+          try {
+            const saved = saveDataUrlImageAsset(node.imgSrc);
+            if (saved) {
+              node.imgSrc = saved.url;
+              replacements.push({ cardId: card.id, nodeId: node.id, field: 'imgSrc', url: saved.url });
+            }
+          } catch (e) {
+            appendErrorLog('SERVER', 'WARN', 'Mindmap image externalization failed: ' + e.message);
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    changed: replacements.length > 0,
+    extractedCount: replacements.length,
+    replacements
+  };
+}
+
+function migrateBoardFileAssetsIfNeeded(boardId, targetFile, rawContent = null) {
+  try {
+    if (!fs.existsSync(targetFile)) return null;
+    const raw = rawContent !== null ? rawContent : fs.readFileSync(targetFile, 'utf8');
+    if (!raw.includes('data:image/')) return null;
+
+    const parsed = JSON.parse(raw);
+    const oldBytes = Buffer.byteLength(raw, 'utf8');
+    const result = externalizeBoardAssets(parsed);
+    if (!result.changed) return null;
+
+    // Create a safety backup before rewriting the slimmed board JSON
+    createBackupSnapshot('pre-asset-migrate');
+    const slimJson = JSON.stringify(parsed);
+    const tmp = targetFile + '.tmp';
+    fs.writeFileSync(tmp, slimJson, 'utf8');
+    fs.renameSync(tmp, targetFile);
+    boardMetricsCache.delete(targetFile);
+
+    if (boardId === 'main') {
+      mirrorMainBoardLegacyAsync(slimJson);
+    }
+
+    const newBytes = Buffer.byteLength(slimJson, 'utf8');
+    console.log(`[Assets] Extracted ${result.extractedCount} inline image(s) from board "${boardId}" (${(oldBytes / (1024 * 1024)).toFixed(2)} MB -> ${(newBytes / 1024).toFixed(1)} KB).`);
+    return slimJson;
+  } catch (e) {
+    appendErrorLog('SERVER', 'WARN', `Board asset migration failed for '${boardId}': ${e.message}`);
+    return null;
+  }
+}
+
+function migrateAllBoardsAssetsOnStartup() {
+  try {
+    if (!fs.existsSync(BOARDS_DIR)) return;
+    for (const f of fs.readdirSync(BOARDS_DIR)) {
+      if (!f.endsWith('.json')) continue;
+      const bId = f.replace(/\.json$/, '');
+      migrateBoardFileAssetsIfNeeded(bId, path.join(BOARDS_DIR, f));
+    }
+  } catch (e) {
+    appendErrorLog('SERVER', 'WARN', 'Startup asset migration failed: ' + e.message);
+  }
+}
+
+setImmediate(() => migrateAllBoardsAssetsOnStartup());
 
 // Template generator for new boards
 function createBoardTemplate(title, type = 'standard') {
@@ -894,10 +1144,26 @@ const server = http.createServer(async (req, res) => {
   const isPublicRoute = pathname === '/api/ping' || pathname === '/api/log';
   const isApiRoute = pathname.startsWith('/api/') || isMcpRoute;
 
-  // Allow Read-Only access to /api/data and /api/version with a valid board share token
+  // Allow Read-Only access to /api/data, /api/version, and /api/assets/* with a valid board share token
   const shareTokenParam = parsedUrl.searchParams.get('share') || req.headers['x-share-token'];
   const shareBoardParam = sanitizeBoardId(parsedUrl.searchParams.get('boardId'));
-  const isValidReadOnlyShare = (req.method === 'GET' && (pathname === '/api/data' || pathname === '/api/version') && isValidShareToken(shareBoardParam, shareTokenParam));
+  const isAssetGetRoute = req.method === 'GET' && pathname.startsWith('/api/assets/');
+  let isValidAssetShare = false;
+  if (isAssetGetRoute) {
+    if (shareTokenParam && isValidShareToken(shareBoardParam, shareTokenParam)) {
+      isValidAssetShare = true;
+    } else if (req.headers.referer) {
+      try {
+        const refUrl = new URL(req.headers.referer);
+        const refShare = refUrl.searchParams.get('share');
+        const refBoard = sanitizeBoardId(refUrl.searchParams.get('board'));
+        if (refShare && isValidShareToken(refBoard, refShare)) {
+          isValidAssetShare = true;
+        }
+      } catch (e) {}
+    }
+  }
+  const isValidReadOnlyShare = isValidAssetShare || (req.method === 'GET' && (pathname === '/api/data' || pathname === '/api/version') && isValidShareToken(shareBoardParam, shareTokenParam));
 
   if (isApiRoute && !isAuthRoute && !isPublicRoute && !isValidReadOnlyShare) {
     // Allow query ?token= only on MCP routes; other API routes use cookies/headers
@@ -1364,6 +1630,7 @@ const server = http.createServer(async (req, res) => {
       }
       // Safety snapshot before restoring
       createBackupSnapshot('pre-restore');
+      boardMetricsCache.clear();
       if (Array.isArray(snap.boardsIndex)) saveBoardsIndex(snap.boardsIndex);
       for (const [bId, bData] of Object.entries(snap.boards)) {
         if (bData) {
@@ -1594,6 +1861,61 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // 3b. API: Binary Image Asset Upload & Immutable Cached Serving
+  if (pathname === '/api/assets' && req.method === 'POST') {
+    try {
+      const body = await readBody(req, 70 * 1024 * 1024);
+      const parsed = JSON.parse(body || '{}');
+      const saved = saveDataUrlImageAsset(parsed.dataUrl || parsed.image || '');
+      if (!saved) {
+        res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ error: 'Invalid or unsupported image data URL' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(saved));
+    } catch (err) {
+      const status = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+  if (pathname.startsWith('/api/assets/') && req.method === 'GET') {
+    const filename = path.basename(pathname.slice('/api/assets/'.length));
+    if (!SAFE_ASSET_NAME_RE.test(filename)) {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Invalid asset name');
+      return;
+    }
+    const fullPath = path.join(ASSETS_DIR, filename);
+    if (!fs.existsSync(fullPath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Asset not found');
+      return;
+    }
+    try {
+      const ext = path.extname(filename).slice(1).toLowerCase();
+      const mime = ASSET_EXT_TO_MIME[ext] || 'application/octet-stream';
+      const stat = fs.statSync(fullPath);
+      const headers = {
+        'Content-Type': mime,
+        'Content-Length': stat.size,
+        'Cache-Control': 'public, max-age=31536000, immutable'
+      };
+      if (ext === 'svg') {
+        headers['Content-Security-Policy'] = "default-src 'none'; sandbox";
+      }
+      res.writeHead(200, headers);
+      fs.createReadStream(fullPath).pipe(res);
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Failed to read asset');
+    }
+    return;
+  }
+
   // 4. API: GET Data (Scoped by boardId)
   if (pathname === '/api/data' && req.method === 'GET') {
     const boardId = sanitizeBoardId(parsedUrl.searchParams.get('boardId'));
@@ -1601,8 +1923,13 @@ const server = http.createServer(async (req, res) => {
 
     if (fs.existsSync(targetFile)) {
       try {
+        let content = fs.readFileSync(targetFile, 'utf8');
+        // Auto-extract any legacy inline base64 images on first read so clients immediately get a fast slim board
+        if (content.includes('data:image/')) {
+          const migrated = migrateBoardFileAssetsIfNeeded(boardId, targetFile, content);
+          if (migrated) content = migrated;
+        }
         const version = getBoardMtime(boardId);
-        const content = fs.readFileSync(targetFile, 'utf8');
         sendCompressedJSON(req, res, 200, content, {
           'Cache-Control': 'no-store',
           'X-Board-Version': String(version)
@@ -1628,7 +1955,7 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/data' && req.method === 'POST') {
     try {
       const boardId = sanitizeBoardId(parsedUrl.searchParams.get('boardId') || req.headers['x-board-id']);
-      const body = await readBody(req);
+      let body = await readBody(req);
       const parsedData = JSON.parse(body);
 
       const targetFile = getBoardFilePath(boardId);
@@ -1651,6 +1978,12 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      // Extract any inline base64 images into deduplicated binary files under data/assets/
+      const assetResult = externalizeBoardAssets(parsedData);
+      if (assetResult.changed) {
+        body = JSON.stringify(parsedData);
+      }
+
       // Pre-overwrite safety guard: immediate snapshot on card/column/mindmap/size shrink, plus 30s rolling autosave
       if (fs.existsSync(targetFile)) {
         checkAndBackupBeforeWrite(targetFile, parsedData, Buffer.byteLength(body, 'utf8'));
@@ -1660,12 +1993,9 @@ const server = http.createServer(async (req, res) => {
       fs.writeFileSync(tempFile, body, 'utf8');
       fs.renameSync(tempFile, targetFile);
 
-      // Backwards compatibility: keep root data/kanban_data.json updated if main board changes
+      // Backwards compatibility: keep root data/kanban_data.json updated asynchronously without blocking POST response
       if (boardId === 'main') {
-        try {
-          fs.writeFileSync(DATA_FILE + '.tmp', body, 'utf8');
-          fs.renameSync(DATA_FILE + '.tmp', DATA_FILE);
-        } catch (e) {}
+        mirrorMainBoardLegacyAsync(body);
       }
 
       // Update board index updatedAt timestamp
@@ -1686,8 +2016,12 @@ const server = http.createServer(async (req, res) => {
         version: newVersion
       }, senderId, boardId);
 
+      const responsePayload = { saved: true, version: newVersion, boardId };
+      if (assetResult.changed) {
+        responsePayload.assetReplacements = assetResult.replacements;
+      }
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ saved: true, version: newVersion, boardId }));
+      res.end(JSON.stringify(responsePayload));
     } catch (err) {
       const status = err.message === 'PAYLOAD_TOO_LARGE' ? 413 : 400;
       res.writeHead(status, { 'Content-Type': 'application/json' });

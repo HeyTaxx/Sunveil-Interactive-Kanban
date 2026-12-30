@@ -65,6 +65,10 @@ class TabsManager {
   }
 
   switchToTab(tabId) {
+    // Flush any pending mindmap node edits before switching views
+    if (window.mindmapApp && typeof window.mindmapApp.flushDirtyNodes === 'function') {
+      window.mindmapApp.flushDirtyNodes();
+    }
     this.activeTabId = tabId;
 
     // Update Tab UI active states

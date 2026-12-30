@@ -21,12 +21,14 @@ class KanbanEngine {
     // Board Title editing
     if (this.boardTitleEl) {
       this.boardTitleEl.textContent = window.store.data.title || '🚀 Projekt Arbeitsbereich';
-      this.boardTitleEl.addEventListener('input', () => {
-        window.store.setBoardTitle(this.boardTitleEl.textContent.trim());
-      });
-      this.boardTitleEl.addEventListener('blur', () => {
-        window.store.setBoardTitle(this.boardTitleEl.textContent.trim());
-      });
+      const syncBoardTitle = () => {
+        const nextTitle = this.boardTitleEl.textContent.trim();
+        if (nextTitle !== (window.store.data.title || '')) {
+          window.store.setBoardTitle(nextTitle);
+        }
+      };
+      this.boardTitleEl.addEventListener('input', syncBoardTitle);
+      this.boardTitleEl.addEventListener('blur', syncBoardTitle);
       this.boardTitleEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
@@ -35,11 +37,16 @@ class KanbanEngine {
       });
     }
 
-    // Search & Priority filter
+    // Search & Priority filter (debounced to keep typing fluid on large boards)
     if (this.searchInput) {
+      let searchTimer = null;
       this.searchInput.addEventListener('input', () => {
         this.filterQuery = this.searchInput.value.toLowerCase().trim();
-        this.render();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          searchTimer = null;
+          this.render();
+        }, 120);
       });
     }
     if (this.priorityFilterEl) {
@@ -239,14 +246,16 @@ class KanbanEngine {
       }
     });
 
-    // Column Title change (saves on input AND blur)
+    // Column Title change (saves only when title actually changed)
     const titleEl = colEl.querySelector('.column-title');
-    titleEl.addEventListener('input', () => {
-      window.store.updateColumnTitle(column.id, titleEl.textContent.trim() || 'Spalte');
-    });
-    titleEl.addEventListener('blur', () => {
-      window.store.updateColumnTitle(column.id, titleEl.textContent.trim() || 'Spalte');
-    });
+    const syncColumnTitle = () => {
+      const nextTitle = titleEl.textContent.trim() || 'Column';
+      if (nextTitle !== column.title) {
+        window.store.updateColumnTitle(column.id, nextTitle);
+      }
+    };
+    titleEl.addEventListener('input', syncColumnTitle);
+    titleEl.addEventListener('blur', syncColumnTitle);
     titleEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -515,23 +524,30 @@ class KanbanEngine {
       }
     });
 
-    // Direct inline title editing with auto-save
+    // Direct inline title editing with auto-save (skips redundant saves when unchanged)
     const cardTitleEl = cardEl.querySelector('.card-title-text');
+    let cardTitleEdited = false;
     cardTitleEl.addEventListener('input', () => {
-      const defaultNew = window.i18n ? window.i18n.t('default_new_card') : 'Neue Karte';
+      const defaultNew = window.i18n ? window.i18n.t('default_new_card') : 'New Card';
       const newTitle = cardTitleEl.textContent.trim() || defaultNew;
-      card.title = newTitle;
-      window.store.updateCardTitle(card.id, newTitle);
-      window.tabsManager.updateTabTitle(card.id, newTitle);
+      if (newTitle !== card.title) {
+        cardTitleEdited = true;
+        card.title = newTitle;
+        window.store.updateCardTitle(card.id, newTitle);
+        window.tabsManager.updateTabTitle(card.id, newTitle);
+      }
     });
 
     cardTitleEl.addEventListener('blur', () => {
-      const defaultNew = window.i18n ? window.i18n.t('default_new_card') : 'Neue Karte';
+      const defaultNew = window.i18n ? window.i18n.t('default_new_card') : 'New Card';
       const newTitle = cardTitleEl.textContent.trim() || defaultNew;
-      window.store.updateCardTitle(card.id, newTitle);
-      window.tabsManager.updateTabTitle(card.id, newTitle);
-      if (window.githubSync) {
-        window.githubSync.notifyCardUpdated(card.id);
+      if (cardTitleEdited || newTitle !== card.title) {
+        cardTitleEdited = false;
+        window.store.updateCardTitle(card.id, newTitle);
+        window.tabsManager.updateTabTitle(card.id, newTitle);
+        if (window.githubSync) {
+          window.githubSync.notifyCardUpdated(card.id);
+        }
       }
     });
 

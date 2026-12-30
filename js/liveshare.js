@@ -303,10 +303,10 @@ class LiveShareEngine {
     }
 
     if (msg.type === 'board_update') {
-      // Ignore our own echoes, wrong-board messages, or updates arriving mid-local-save
+      // Ignore our own echoes, wrong-board messages, or updates arriving mid-local-save / active typing
       if (msg.senderId && msg.senderId === this.clientId) return;
       if (msg.boardId && window.store && msg.boardId !== window.store.activeBoardId) return;
-      if (window.store && (window.store.isSaving || window.store.saveDebounceTimer)) return;
+      if (window.store && (window.store.isSaving || window.store.saveDebounceTimer || (window.store.isActivelyEditing && window.store.isActivelyEditing()))) return;
 
       const incomingBoard = msg.data;
       if (incomingBoard && Array.isArray(incomingBoard.columns) && Array.isArray(incomingBoard.cards)) {
@@ -319,7 +319,7 @@ class LiveShareEngine {
         window.store.hasLoadedFromServer = true;
         window.store.isDirty = false;
         window.store.lastLoadedVersion = msg.version || Date.now();
-        window.store.saveToStorage();
+        window.store.saveToStorage(null, { immediate: false });
         if (window.tabsManager && window.tabsManager.activeTabId === 'kanban-main') {
           if (window.kanbanApp) window.kanbanApp.render();
         } else if (window.tabsManager && window.mindmapApp) {

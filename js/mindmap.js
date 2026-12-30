@@ -24,6 +24,7 @@ class MindmapEngine {
     this.currentCardId = null;
     this.nodes = [];
     this.connections = [];
+    this.dirtyNodeIds = new Set();
     this.draggedNode = null;
     this.selectedNodeId = null;
     this.dragOffset = { x: 0, y: 0 };
@@ -45,6 +46,10 @@ class MindmapEngine {
 
   loadCard(cardId, preserveViewport = false) {
     const isSameCard = (this.currentCardId === cardId);
+    if (!isSameCard && this.currentCardId) {
+      this.flushDirtyNodes();
+    }
+    this.dirtyNodeIds.clear();
     this.currentCardId = cardId;
     const card = window.store.getCard(cardId);
     if (!card) return;
@@ -350,6 +355,7 @@ class MindmapEngine {
       }
 
       if (this.draggedNode) {
+        this.draggedNode.updatedAt = Date.now();
         this.draggedNode = null;
         this.saveMindmap();
       }
@@ -902,18 +908,119 @@ class MindmapEngine {
   }
 
   // --------------------------------------------------------------------------
+  // Rich Text & Dirty-Node Synchronization Helpers
+  // --------------------------------------------------------------------------
+  getRichTextHelper() {
+    return window.SunveilRichText || {
+      sanitizeRichHtml: (html) => this.escape(html || ''),
+      plainTextToHtml: (txt) => this.escape(txt || '').replace(/\r\n|\r|\n/g, '<br>'),
+      htmlToPlainText: (html) => String(html || '').replace(/<[^>]+>/g, ''),
+      insertHtmlAtSelection: () => false
+    };
+  }
+
+  getNodeContentHtml(node) {
+    const rt = this.getRichTextHelper();
+    if (node && typeof node.contentHtml === 'string' && node.contentHtml.trim() !== '') {
+      return rt.sanitizeRichHtml(node.contentHtml);
+    }
+    return rt.plainTextToHtml((node && node.content) || '');
+  }
+
+  hasDirtyNodes() {
+    return this.dirtyNodeIds && this.dirtyNodeIds.size > 0;
+  }
+
+  syncSingleNodeFromDom(node, el) {
+    if (!node || !el) return false;
+    const rt = this.getRichTextHelper();
+    let changed = false;
+
+    const titleEl = el.querySelector('.node-title-editable');
+    if (titleEl) {
+      const nextTitle = titleEl.textContent.trim();
+      if (nextTitle !== (node.title || '')) {
+        node.title = nextTitle;
+        changed = true;
+      }
+    }
+
+    const contentEl = el.querySelector('.node-content-editable');
+    if (contentEl) {
+      const cleanHtml = rt.sanitizeRichHtml(contentEl.innerHTML);
+      const plainText = cleanHtml ? rt.htmlToPlainText(cleanHtml) : '';
+      if (cleanHtml !== (node.contentHtml || '') || plainText !== (node.content || '')) {
+        node.contentHtml = cleanHtml;
+        node.content = plainText;
+        changed = true;
+      }
+    }
+
+    const codeEl = el.querySelector('.node-code-editable');
+    if (codeEl) {
+      const nextCode = codeEl.textContent;
+      if (nextCode !== (node.content || '')) {
+        node.content = nextCode;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      node.updatedAt = Date.now();
+    }
+    this.dirtyNodeIds.delete(node.id);
+    return changed;
+  }
+
+  flushDirtyNodes() {
+    if (!this.dirtyNodeIds || this.dirtyNodeIds.size === 0) return false;
+    let anyChanged = false;
+    const ids = Array.from(this.dirtyNodeIds);
+    this.dirtyNodeIds.clear();
+    for (const nodeId of ids) {
+      const node = this.nodes.find(n => n.id === nodeId);
+      const el = document.getElementById(`node-elem-${nodeId}`);
+      if (node && el && this.syncSingleNodeFromDom(node, el)) {
+        anyChanged = true;
+      }
+    }
+    if (anyChanged && this.currentCardId && window.store) {
+      const card = window.store.getCard(this.currentCardId);
+      if (card && card.mindmap) {
+        card.mindmap.nodes = this.nodes;
+        card.mindmap.connections = this.connections;
+        card.updatedAt = Date.now();
+      }
+    }
+    return anyChanged;
+  }
+
+  appendNodeElement(node) {
+    if (!this.nodesContainer || !node) return null;
+    const existing = document.getElementById(`node-elem-${node.id}`);
+    if (existing) existing.remove();
+    const nodeEl = this.createNodeElement(node);
+    this.nodesContainer.appendChild(nodeEl);
+    this.updateNodeElementPosition(node);
+    return nodeEl;
+  }
+
+  // --------------------------------------------------------------------------
   // Node Creation Helpers
   // --------------------------------------------------------------------------
   addBubbleAt(x, y) {
-    const defaultTitle = window.i18n ? window.i18n.t('default_new_bubble') : 'Neuer Gedanke';
+    this.flushDirtyNodes();
+    const defaultTitle = window.i18n ? window.i18n.t('default_new_bubble') : 'New Thought';
     const newNode = {
       id: 'node-' + Date.now(),
       type: 'bubble',
       title: defaultTitle,
       content: '',
+      contentHtml: '',
       x: x,
       y: y,
-      color: '#38bdf8'
+      color: '#38bdf8',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
 
@@ -928,38 +1035,64 @@ class MindmapEngine {
       });
     }
 
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.renderConnections();
     this.saveMindmap();
-    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Knoten hinzugefügt');
+    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Node added');
   }
 
   addTextNodeAt(x, y) {
-    const defaultText = window.i18n ? window.i18n.t('default_new_text') : 'Notiz';
+    this.flushDirtyNodes();
+    const defaultText = window.i18n ? window.i18n.t('default_new_text') : 'Note';
     const newNode = {
       id: 'node-' + Date.now(),
       type: 'text',
       title: defaultText,
       content: '',
+      contentHtml: '',
       x: x,
       y: y,
-      color: '#ffffff'
+      color: '#ffffff',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.saveMindmap();
   }
 
-  createImageNode(imgSrc) {
+  async uploadImageAsset(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return dataUrl;
+    try {
+      const res = await fetch('/api/assets', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl })
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json && typeof json.url === 'string' && json.url.startsWith('/api/assets/')) {
+          return json.url;
+        }
+      }
+    } catch (e) {
+      // Offline fallback: keep inline data URL locally until next online sync externalizes it
+    }
+    return dataUrl;
+  }
+
+  async createImageNode(imgSrc) {
+    this.flushDirtyNodes();
+    const resolvedSrc = await this.uploadImageAsset(imgSrc);
     const center = this.screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
     const newNode = {
       id: 'node-img-' + Date.now(),
       type: 'image',
-      title: 'Bild Notiz',
-      imgSrc: imgSrc,
+      title: 'Image Note',
+      imgSrc: resolvedSrc,
       x: center.x - 140,
       y: center.y - 120,
-      color: '#f43f5e'
+      color: '#f43f5e',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
 
@@ -974,13 +1107,14 @@ class MindmapEngine {
       });
     }
 
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.renderConnections();
     this.saveMindmap();
-    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Bild erfolgreich eingefügt');
+    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Image inserted');
   }
 
   createLinkNode(title, url) {
+    this.flushDirtyNodes();
     const center = this.screenToWorld(window.innerWidth / 2, window.innerHeight / 2);
     const newNode = {
       id: 'node-link-' + Date.now(),
@@ -990,7 +1124,8 @@ class MindmapEngine {
       content: '',
       x: center.x - 120,
       y: center.y - 40,
-      color: '#f59e0b'
+      color: '#f59e0b',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
 
@@ -1004,13 +1139,14 @@ class MindmapEngine {
       });
     }
 
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.renderConnections();
     this.saveMindmap();
-    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Link hinzugefügt');
+    this.showToast(window.i18n ? window.i18n.t('toast_changes_saved') : 'Link added');
   }
 
   addCodeNodeAt(x, y) {
+    this.flushDirtyNodes();
     const newNode = {
       id: 'node-code-' + Date.now(),
       type: 'code',
@@ -1019,16 +1155,18 @@ class MindmapEngine {
       content: '// Write code here...\nfunction init() {\n  return true;\n}',
       x: x,
       y: y,
-      color: '#5e6ad2'
+      color: '#5e6ad2',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.renderConnections();
     this.saveMindmap();
     this.showToast('Code block added');
   }
 
   addTableNodeAt(x, y) {
+    this.flushDirtyNodes();
     const newNode = {
       id: 'node-table-' + Date.now(),
       type: 'table',
@@ -1040,10 +1178,11 @@ class MindmapEngine {
       ],
       x: x,
       y: y,
-      color: '#22c55e'
+      color: '#22c55e',
+      updatedAt: Date.now()
     };
     this.nodes.push(newNode);
-    this.renderNodes();
+    this.appendNodeElement(newNode);
     this.renderConnections();
     this.saveMindmap();
     this.showToast('Table added');
@@ -1052,17 +1191,20 @@ class MindmapEngine {
   deleteNode(nodeId) {
     const node = this.nodes.find(n => n.id === nodeId);
     if (node && (node.isCenter || node.id === 'center-root')) {
-      alert(window.i18n ? window.i18n.t('cannot_delete_root') : 'Der Hauptknoten dieser Karte kann nicht gelöscht werden.');
+      alert(window.i18n ? window.i18n.t('cannot_delete_root') : 'Cannot delete the main root node of this card.');
       return;
     }
 
+    this.flushDirtyNodes();
+    this.dirtyNodeIds.delete(nodeId);
     this.nodes = this.nodes.filter(n => n.id !== nodeId);
     this.connections = this.connections.filter(c => c.fromId !== nodeId && c.toId !== nodeId);
 
-    this.renderNodes();
+    const el = document.getElementById(`node-elem-${nodeId}`);
+    if (el) el.remove();
     this.renderConnections();
     this.saveMindmap();
-    this.showToast(window.i18n ? window.i18n.t('toast_node_removed') : 'Knoten entfernt');
+    this.showToast(window.i18n ? window.i18n.t('toast_node_removed') : 'Node removed');
   }
 
   // --------------------------------------------------------------------------
@@ -1070,6 +1212,7 @@ class MindmapEngine {
   // --------------------------------------------------------------------------
   renderNodes() {
     if (!this.nodesContainer) return;
+    this.flushDirtyNodes();
     this.nodesContainer.innerHTML = '';
     for (const node of this.nodes) {
       const nodeEl = this.createNodeElement(node);
@@ -1103,7 +1246,7 @@ class MindmapEngine {
           </div>
         </div>
         <div class="node-img-wrapper">
-          <img src="${node.imgSrc}" alt="${this.escape(node.title)}">
+          <img src="${node.imgSrc}" alt="${this.escape(node.title)}" loading="lazy" decoding="async">
         </div>
       `;
     } else if (node.type === 'link') {
@@ -1160,7 +1303,7 @@ class MindmapEngine {
         </div>
       `;
     } else {
-      // Standard Bubble / Note
+      // Standard Bubble / Note (preserves sanitized rich formatting)
       bodyHtml = `
         <div class="node-header">
           ${node.isCenter ? `<span class="center-badge">${tTheme}</span>` : ''}
@@ -1171,7 +1314,7 @@ class MindmapEngine {
             </div>
           ` : ''}
         </div>
-        <div class="node-content-editable" contenteditable="true" spellcheck="false">${this.escape(node.content || '')}</div>
+        <div class="node-content-editable" contenteditable="true" spellcheck="false">${this.getNodeContentHtml(node)}</div>
       `;
     }
 
@@ -1189,8 +1332,8 @@ class MindmapEngine {
         this.startConnecting(node.id, e);
         return;
       }
-      if (e.target.isContentEditable || e.target.closest('.btn-del') || e.target.closest('.node-btn-sm') || e.target.closest('a')) {
-        return; // Don't drag when interacting with text or buttons
+      if (e.target.isContentEditable || e.target.closest('[contenteditable="true"]') || e.target.closest('.btn-del') || e.target.closest('.node-btn-sm') || e.target.closest('a')) {
+        return; // Don't drag when interacting with text, rich elements, or buttons
       }
       if (e.button === 0) {
         this.selectNode(node.id);
@@ -1204,39 +1347,109 @@ class MindmapEngine {
       }
     });
 
-    // Content Editable changes
+    // Content Editable changes (zero layout reflow & zero serialization mid-keystroke)
     const titleEl = el.querySelector('.node-title-editable');
     if (titleEl) {
       titleEl.addEventListener('input', () => {
-        node.title = titleEl.textContent.trim();
+        this.dirtyNodeIds.add(node.id);
         if (node.isCenter) {
-          this.titleInput.value = node.title;
-          window.store.updateCardTitle(this.currentCardId, node.title);
-          window.tabsManager.updateTabTitle(this.currentCardId, node.title);
+          const nextTitle = titleEl.textContent.trim();
+          node.title = nextTitle;
+          this.titleInput.value = nextTitle;
+          window.store.updateCardTitle(this.currentCardId, nextTitle);
+          window.tabsManager.updateTabTitle(this.currentCardId, nextTitle);
         }
-        this.saveMindmap();
+        this.saveMindmap({ typing: true });
       });
       titleEl.addEventListener('blur', () => {
-        this.saveMindmap();
+        if (this.dirtyNodeIds.has(node.id)) {
+          this.syncSingleNodeFromDom(node, el);
+          this.saveMindmap();
+        }
       });
     }
 
     const contentEl = el.querySelector('.node-content-editable');
     if (contentEl) {
       contentEl.addEventListener('input', () => {
-        node.content = contentEl.textContent;
-        this.saveMindmap();
+        this.dirtyNodeIds.add(node.id);
+        this.saveMindmap({ typing: true });
       });
+
+      // Preserve sanitized rich HTML on paste (bullets, outlines, bold, italic, colors, headings, links)
+      contentEl.addEventListener('paste', (e) => {
+        const cd = e.clipboardData;
+        if (!cd) return;
+        const rawHtml = cd.getData('text/html');
+        if (rawHtml && /<[a-z][\s\S]*>/i.test(rawHtml)) {
+          const rt = this.getRichTextHelper();
+          const cleanHtml = rt.sanitizeRichHtml(rawHtml);
+          if (cleanHtml) {
+            e.preventDefault();
+            rt.insertHtmlAtSelection(contentEl, cleanHtml);
+            this.dirtyNodeIds.add(node.id);
+            this.syncSingleNodeFromDom(node, el);
+            this.saveMindmap({ typing: true });
+            requestAnimationFrame(() => this.renderConnections());
+            return;
+          }
+        }
+        // Plain-text paste: allow native insertion, then sync on next frame
+        this.dirtyNodeIds.add(node.id);
+        requestAnimationFrame(() => {
+          this.syncSingleNodeFromDom(node, el);
+          this.saveMindmap({ typing: true });
+          this.renderConnections();
+        });
+      });
+
+      // Indent / outdent inside lists or insert spaces with Tab instead of leaving the node
+      contentEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const sel = window.getSelection();
+          const anchor = sel && sel.anchorNode;
+          const anchorEl = anchor && (anchor.nodeType === 1 ? anchor : anchor.parentElement);
+          const inList = anchorEl && anchorEl.closest('li');
+          if (inList) {
+            document.execCommand(e.shiftKey ? 'outdent' : 'indent');
+          } else if (!e.shiftKey) {
+            document.execCommand('insertText', false, '  ');
+          }
+          this.dirtyNodeIds.add(node.id);
+          this.saveMindmap({ typing: true });
+        }
+      });
+
+      // Allow Ctrl+Click / Cmd+Click to open pasted links while keeping normal click editable
+      contentEl.addEventListener('click', (e) => {
+        const link = e.target.closest && e.target.closest('a[href]');
+        if (link && (e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          window.open(link.href, '_blank', 'noopener,noreferrer');
+        }
+      });
+
       contentEl.addEventListener('blur', () => {
-        this.saveMindmap();
+        if (this.dirtyNodeIds.has(node.id)) {
+          this.syncSingleNodeFromDom(node, el);
+          this.saveMindmap();
+          requestAnimationFrame(() => this.renderConnections());
+        }
       });
     }
 
     const codeEl = el.querySelector('.node-code-editable');
     if (codeEl) {
       codeEl.addEventListener('input', () => {
-        node.content = codeEl.textContent;
-        this.saveMindmap();
+        this.dirtyNodeIds.add(node.id);
+        this.saveMindmap({ typing: true });
+      });
+      codeEl.addEventListener('blur', () => {
+        if (this.dirtyNodeIds.has(node.id)) {
+          this.syncSingleNodeFromDom(node, el);
+          this.saveMindmap();
+        }
       });
       codeEl.addEventListener('keydown', (e) => {
         if (e.key === 'Tab') {
@@ -1248,6 +1461,7 @@ class MindmapEngine {
       if (copyBtn) {
         copyBtn.onclick = (e) => {
           e.stopPropagation();
+          this.syncSingleNodeFromDom(node, el);
           if (window.copyTextToClipboard) {
             window.copyTextToClipboard(node.content || '');
           } else if (navigator.clipboard) {
@@ -1265,7 +1479,8 @@ class MindmapEngine {
           const c = parseInt(cell.dataset.c, 10);
           if (node.rows[r]) {
             node.rows[r][c] = cell.textContent;
-            this.saveMindmap();
+            node.updatedAt = Date.now();
+            this.saveMindmap({ typing: true });
           }
         });
       });
@@ -1275,6 +1490,7 @@ class MindmapEngine {
           e.stopPropagation();
           const cols = node.rows[0] ? node.rows[0].length : 2;
           node.rows.push(new Array(cols).fill(''));
+          node.updatedAt = Date.now();
           this.renderNodes();
           this.renderConnections();
           this.saveMindmap();
@@ -1285,6 +1501,7 @@ class MindmapEngine {
         btnCol.onclick = (e) => {
           e.stopPropagation();
           node.rows.forEach((row, idx) => row.push(idx === 0 ? `Col ${row.length + 1}` : ''));
+          node.updatedAt = Date.now();
           this.renderNodes();
           this.renderConnections();
           this.saveMindmap();
@@ -1468,14 +1685,14 @@ class MindmapEngine {
   // --------------------------------------------------------------------------
   // Export & Utilities
   // --------------------------------------------------------------------------
-  saveMindmap() {
+  saveMindmap(options = {}) {
     if (!this.currentCardId) return;
     const card = window.store.getCard(this.currentCardId);
     if (card) {
       card.mindmap.nodes = this.nodes;
       card.mindmap.connections = this.connections;
       card.updatedAt = Date.now();
-      window.store.save();
+      window.store.save(options && options.typing ? 1000 : 350);
     }
   }
 

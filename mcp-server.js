@@ -315,12 +315,14 @@ const TOOLS = [
   },
   {
     name: 'kanban_get_card',
-    description: 'Get full details of a card, including description, checklist, tags, and all mindmap nodes/connections.',
+    description: 'Get full details of a card, including description, checklist, tags, and all mindmap nodes/connections (embedded base64 image payloads are replaced with lightweight metadata so responses stay fast and well below the 16MB MCP frame limit).',
     inputSchema: {
       type: 'object',
       properties: {
         boardId: BOARD_ID_PROP,
-        cardId: { type: 'string', description: 'Card ID' }
+        cardId: { type: 'string', description: 'Card ID (or exact card title)' },
+        includeDrawings: { type: 'boolean', description: 'Include raw whiteboard drawing coordinates (defaults to false; text labels on shapes are always included)' },
+        includeHtml: { type: 'boolean', description: 'Include raw sanitized rich HTML in mindmap nodes (defaults to false; verbatim plain text content is always included)' }
       },
       required: ['cardId']
     }
@@ -492,6 +494,198 @@ function findColumn(columns, idOrTitle) {
   return (columns || []).find(c => c.id === idOrTitle || (c.title || '').toLowerCase() === q);
 }
 
+function findCard(cards, idOrTitle) {
+  if (!idOrTitle) return null;
+  const list = Array.isArray(cards) ? cards : [];
+  const exactId = list.find(c => c.id === idOrTitle);
+  if (exactId) return exactId;
+  const q = String(idOrTitle).trim().toLowerCase();
+  return list.find(c => (c.title || '').trim().toLowerCase() === q) || null;
+}
+
+// --------------------------------------------------------------------------
+// MCP Payload Sanitization (prevents >16MB JSON-RPC frame-limit drops)
+// --------------------------------------------------------------------------
+const MCP_SAFE_TEXT_LIMIT = 4 * 1024 * 1024; // Hard 4MB cap (well under 16MB JSON-RPC frame limit)
+
+function formatByteSize(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${bytes} B`;
+}
+
+function describeInlineDataUri(val) {
+  if (typeof val !== 'string' || !val.startsWith('data:')) return null;
+  const commaIdx = val.indexOf(',');
+  if (commaIdx === -1) return null;
+  const header = val.slice(5, commaIdx);
+  const mime = (header.split(';')[0] || 'application/octet-stream').toLowerCase();
+  const rawPayload = val.slice(commaIdx + 1);
+  const approxBytes = header.includes(';base64')
+    ? Math.floor((rawPayload.length * 3) / 4)
+    : Buffer.byteLength(rawPayload, 'utf8');
+  return {
+    mime,
+    approxBytes,
+    placeholder: `[embedded ${mime} omitted: ${formatByteSize(approxBytes)} — stored in card; use /api/assets or Sunveil UI to view image]`
+  };
+}
+
+function stripHtmlTagsToText(html) {
+  if (typeof html !== 'string' || !html) return '';
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote|pre)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function sanitizeCardForMcp(card, opts = {}) {
+  if (!card || typeof card !== 'object') return card;
+  const includeDrawings = Boolean(opts.includeDrawings);
+  const includeHtml = Boolean(opts.includeHtml);
+  const out = { ...card };
+
+  if (typeof out.coverImage === 'string' && out.coverImage.startsWith('data:')) {
+    const info = describeInlineDataUri(out.coverImage);
+    if (info) {
+      out.coverImage = info.placeholder;
+      out.coverImageMeta = { mime: info.mime, approxBytes: info.approxBytes, omitted: true };
+    }
+  }
+
+  if (out.mindmap && typeof out.mindmap === 'object') {
+    const mm = { ...out.mindmap };
+    if (Array.isArray(mm.nodes)) {
+      mm.nodes = mm.nodes.map(n => {
+        if (!n || typeof n !== 'object') return n;
+        const cleanNode = { ...n };
+        if ((!cleanNode.content || !String(cleanNode.content).trim()) && typeof cleanNode.contentHtml === 'string' && cleanNode.contentHtml.trim()) {
+          cleanNode.content = stripHtmlTagsToText(cleanNode.contentHtml);
+        }
+        if (!includeHtml && 'contentHtml' in cleanNode) {
+          delete cleanNode.contentHtml;
+        }
+        if (typeof cleanNode.imgSrc === 'string' && cleanNode.imgSrc.startsWith('data:')) {
+          const info = describeInlineDataUri(cleanNode.imgSrc);
+          if (info) {
+            cleanNode.imgSrc = info.placeholder;
+            cleanNode.imageMeta = { mime: info.mime, approxBytes: info.approxBytes, omitted: true };
+          }
+        }
+        return cleanNode;
+      });
+    }
+
+    if (Array.isArray(mm.drawings)) {
+      const drawingTextElements = mm.drawings
+        .filter(d => d && typeof d.text === 'string' && d.text.trim())
+        .map(d => ({
+          id: d.id,
+          tool: d.tool || d.type || 'shape',
+          text: d.text,
+          x: d.x,
+          y: d.y
+        }));
+
+      if (includeDrawings) {
+        const rawDrawingsStr = JSON.stringify(mm.drawings);
+        if (rawDrawingsStr.length > 512 * 1024) {
+          mm.drawingsCount = mm.drawings.length;
+          mm.drawingTextElements = drawingTextElements;
+          mm.drawings = [];
+          mm.drawingsOmitted = true;
+          mm.drawingsOmittedReason = `Raw drawing stroke array (${formatByteSize(rawDrawingsStr.length)}) omitted to stay under MCP frame limits`;
+        }
+      } else {
+        mm.drawingsCount = mm.drawings.length;
+        if (drawingTextElements.length > 0) {
+          mm.drawingTextElements = drawingTextElements;
+        }
+        delete mm.drawings;
+      }
+    }
+    out.mindmap = mm;
+  }
+
+  return out;
+}
+
+function sanitizeBoardForMcp(boardData, opts = {}) {
+  if (!boardData || typeof boardData !== 'object') return boardData;
+  return {
+    ...boardData,
+    cards: Array.isArray(boardData.cards)
+      ? boardData.cards.map(c => sanitizeCardForMcp(c, opts))
+      : []
+  };
+}
+
+function stripInlineDataUrisFromString(str) {
+  if (typeof str !== 'string' || !str.includes('data:image/')) return str;
+  // Linear indexOf scan avoids V8 regex stack overflow on multi-megabyte base64 strings
+  const parts = [];
+  let cursor = 0;
+  const len = str.length;
+
+  while (cursor < len) {
+    const idx = str.indexOf('data:image/', cursor);
+    if (idx === -1) {
+      parts.push(str.slice(cursor));
+      break;
+    }
+    const markerIdx = str.indexOf(';base64,', idx);
+    if (markerIdx === -1 || markerIdx - idx > 64) {
+      parts.push(str.slice(cursor, idx + 11));
+      cursor = idx + 11;
+      continue;
+    }
+    const mime = str.slice(idx + 5, markerIdx).toLowerCase();
+    const b64Start = markerIdx + 8;
+    // Scan until quote, whitespace, or non-base64 terminator
+    let b64End = b64Start;
+    while (b64End < len) {
+      const ch = str.charCodeAt(b64End);
+      const isB64 = (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || (ch >= 48 && ch <= 57) || ch === 43 || ch === 47 || ch === 61;
+      if (!isB64) break;
+      b64End++;
+    }
+    const b64Len = b64End - b64Start;
+    if (b64Len >= 256) {
+      parts.push(str.slice(cursor, idx));
+      const approxBytes = Math.floor((b64Len * 3) / 4);
+      parts.push(`[embedded ${mime} omitted: ${formatByteSize(approxBytes)}]`);
+      cursor = b64End;
+    } else {
+      parts.push(str.slice(cursor, b64End));
+      cursor = b64End;
+    }
+  }
+  return parts.join('');
+}
+
+function guardMcpResultForFrameLimit(result) {
+  if (!result || typeof result !== 'object') return result;
+  if (Array.isArray(result.content)) {
+    result.content = result.content.map(item => {
+      if (!item || item.type !== 'text' || typeof item.text !== 'string') return item;
+      let text = stripInlineDataUrisFromString(item.text);
+      if (Buffer.byteLength(text, 'utf8') > MCP_SAFE_TEXT_LIMIT) {
+        text = text.slice(0, MCP_SAFE_TEXT_LIMIT - 256) + '\n\n... [Truncated to stay safely under the 16 MB MCP JSON-RPC frame limit]';
+      }
+      return { ...item, text };
+    });
+  }
+  return result;
+}
+
 // --------------------------------------------------------------------------
 // Tool Execution
 // --------------------------------------------------------------------------
@@ -604,7 +798,7 @@ function callTool(name, args = {}) {
           };
         })
       };
-      return { content: [{ type: 'text', text: JSON.stringify(summary, null, 2) }] };
+      return guardMcpResultForFrameLimit({ content: [{ type: 'text', text: JSON.stringify(summary, null, 2) }] });
     }
 
     case 'kanban_list_columns': {
@@ -705,10 +899,19 @@ function callTool(name, args = {}) {
     }
 
     case 'kanban_get_card': {
-      const card = data.cards.find(c => c.id === args.cardId);
+      const card = findCard(data.cards, args.cardId);
       if (!card) return { isError: true, content: [{ type: 'text', text: `Card '${args.cardId}' not found.` }] };
       const col = data.columns.find(col => col.id === card.columnId);
-      return { content: [{ type: 'text', text: JSON.stringify({ ...card, columnName: col ? col.title : card.columnId }, null, 2) }] };
+      const cleanCard = sanitizeCardForMcp(card, {
+        includeDrawings: Boolean(args.includeDrawings),
+        includeHtml: Boolean(args.includeHtml)
+      });
+      return guardMcpResultForFrameLimit({
+        content: [{
+          type: 'text',
+          text: JSON.stringify({ ...cleanCard, columnName: col ? col.title : card.columnId }, null, 2)
+        }]
+      });
     }
 
     case 'kanban_create_card': {
@@ -877,7 +1080,10 @@ function callTool(name, args = {}) {
       if (!node) return { isError: true, content: [{ type: 'text', text: `Node '${args.nodeId}' not found.` }] };
 
       if (args.title !== undefined) node.title = args.title;
-      if (args.content !== undefined) node.content = args.content;
+      if (args.content !== undefined) {
+        node.content = args.content;
+        delete node.contentHtml;
+      }
       if (args.url !== undefined) node.url = args.url;
       if (args.color !== undefined) node.color = args.color;
       if (typeof args.x === 'number') node.x = args.x;
@@ -973,6 +1179,7 @@ function handleMessage(message) {
     case 'resources/read': {
       const uri = params ? params.uri : '';
       if (uri === 'kanban://board') {
+        const safeBoard = sanitizeBoardForMcp(getBoardData());
         return {
           jsonrpc: '2.0',
           id,
@@ -980,7 +1187,7 @@ function handleMessage(message) {
             contents: [{
               uri: 'kanban://board',
               mimeType: 'application/json',
-              text: JSON.stringify(getBoardData(), null, 2)
+              text: stripInlineDataUrisFromString(JSON.stringify(safeBoard, null, 2))
             }]
           }
         };
@@ -993,7 +1200,7 @@ function handleMessage(message) {
 
     case 'prompts/get': {
       const pName = params ? params.name : '';
-      const data = getBoardData();
+      const data = sanitizeBoardForMcp(getBoardData());
       if (pName === 'summarize_board') {
         return {
           jsonrpc: '2.0',
@@ -1004,7 +1211,7 @@ function handleMessage(message) {
               role: 'user',
               content: {
                 type: 'text',
-                text: `Analyze the current state of "${data.title}":\n${JSON.stringify(data, null, 2)}`
+                text: `Analyze the current state of "${data.title}":\n${stripInlineDataUrisFromString(JSON.stringify(data, null, 2))}`
               }
             }]
           }
@@ -1012,7 +1219,7 @@ function handleMessage(message) {
       }
       if (pName === 'plan_card') {
         const cardId = params && params.arguments ? params.arguments.cardId : '';
-        const card = (data.cards || []).find(c => c.id === cardId);
+        const card = findCard(data.cards, cardId);
         return {
           jsonrpc: '2.0',
           id,
@@ -1022,7 +1229,7 @@ function handleMessage(message) {
               role: 'user',
               content: {
                 type: 'text',
-                text: `Break down this Kanban card into 4-6 clear mindmap nodes:\n${card ? JSON.stringify(card, null, 2) : 'Card not found'}`
+                text: `Break down this Kanban card into 4-6 clear mindmap nodes:\n${card ? stripInlineDataUrisFromString(JSON.stringify(card, null, 2)) : 'Card not found'}`
               }
             }]
           }
@@ -1051,7 +1258,7 @@ async function handleMessageAsync(message) {
         tool: name,
         arguments: args || {}
       });
-      return { jsonrpc: '2.0', id, result: remoteRes };
+      return { jsonrpc: '2.0', id, result: guardMcpResultForFrameLimit(remoteRes) };
     } catch (err) {
       // If 401 and we have password, refresh token once
       if (err.statusCode === 401 && process.env.SUNVEIL_PASSWORD) {
@@ -1062,7 +1269,7 @@ async function handleMessageAsync(message) {
             tool: name,
             arguments: args || {}
           });
-          return { jsonrpc: '2.0', id, result: retryRes };
+          return { jsonrpc: '2.0', id, result: guardMcpResultForFrameLimit(retryRes) };
         } catch (retryErr) {
           err = retryErr;
         }
@@ -1089,6 +1296,7 @@ async function handleMessageAsync(message) {
     try {
       await ensureRemoteAuth(remoteUrl);
       const remoteBoard = await remoteHttpRequest(remoteUrl, 'GET', '/api/data');
+      const safeBoard = sanitizeBoardForMcp(remoteBoard);
       return {
         jsonrpc: '2.0',
         id,
@@ -1096,7 +1304,7 @@ async function handleMessageAsync(message) {
           contents: [{
             uri: 'kanban://board',
             mimeType: 'application/json',
-            text: JSON.stringify(remoteBoard, null, 2)
+            text: stripInlineDataUrisFromString(JSON.stringify(safeBoard, null, 2))
           }]
         }
       };
@@ -1139,6 +1347,10 @@ if (require.main === module) {
 module.exports = {
   callTool,
   handleMessage,
+  handleMessageAsync,
+  sanitizeCardForMcp,
+  sanitizeBoardForMcp,
+  guardMcpResultForFrameLimit,
   getBoardData,
   saveBoardData,
   TOOLS,
